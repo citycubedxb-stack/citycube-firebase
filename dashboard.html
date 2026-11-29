@@ -290,7 +290,11 @@ function buildWH() {
   const co = meta.company || {};
   const cust = Object.fromEntries(L('wh', 'acc_customers').map(c => [c.id, c.name || c.company || c.id]));
   const vend = Object.fromEntries(L('wh', 'acc_vendors').map(c => [c.id, c.name || c.company || c.id]));
-  const aInv = L('wh', 'acc_invoices'), aRc = L('wh', 'acc_receipts'), aBill = L('wh', 'acc_bills'), aPay = L('wh', 'acc_payments');
+  // Accounts copies Storage Manager invoices and receipts when its Warehouse system link is on (src 'wms').
+  // Those are counted once, from Storage Manager, so the copies are left out here.
+  const own = (x) => x.src !== 'wms';
+  const aInvAll = L('wh', 'acc_invoices'), aRcAll = L('wh', 'acc_receipts');
+  const aInv = aInvAll.filter(own), aRc = aRcAll.filter(own), aBill = L('wh', 'acc_bills'), aPay = L('wh', 'acc_payments');
   // cheques: Storage Manager receipts paid by cheque
   pays.filter(p => /cheque/i.test(p.mode || '')).forEach(p => {
     const date = p.chqDate || p.date, st = p.chq === 'Bounced' ? 'Bounced' : p.chq === 'Cleared' ? 'Cleared' : (p.void ? null : '');
