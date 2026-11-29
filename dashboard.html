@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Business Command Centre · CityCube & Wahid Karak</title>
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#f5f6f8;--panel:#fff;--fg:#14181f;--muted:#5d6675;--line:#e3e6eb;--ok:#14804a;--warn:#b25e09;--bad:#c62828;--wh:#2563eb;--gt:#7c3aed;--pos:#d97706;--hr:#0f766e;--r:12px;--shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--panel:#171a21;--fg:#e8eaee;--muted:#9aa3b2;--line:#2a2f3a;--ok:#3fbf7f;--warn:#e9a23b;--bad:#ef6461;--wh:#6b9bff;--gt:#a98bff;--pos:#f0a43a;--hr:#2fb8a8;--shadow:none}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 60px;display:flex;flex-direction:column;gap:26px}
+h1{font:600 28px/1.15 Georgia,"Times New Roman",serif;margin:2px 0 0}
+h2{font-size:18px;margin:0}
+.cap{font-size:12.5px;color:var(--muted)}
+.hero{background:linear-gradient(135deg,color-mix(in srgb,var(--wh) 13%,var(--panel)),var(--panel) 50%,color-mix(in srgb,var(--gt) 12%,var(--panel)));border:1px solid var(--line);border-radius:calc(var(--r)*1.6);padding:22px;display:flex;flex-direction:column;gap:16px;box-shadow:var(--shadow)}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.lead{margin:0;max-width:75ch}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.dot.on{background:var(--ok);box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent);animation:pulse 2s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.dot.on{animation:none}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--kc,var(--line));border-radius:var(--r);padding:12px 16px;display:flex;flex-direction:column;gap:2px}
+.kpi .big{font:600 26px/1.2 Georgia,serif;font-variant-numeric:tabular-nums}
+.kpi.bad{--kc:var(--bad)}.kpi.warn{--kc:var(--warn)}.kpi.ok{--kc:var(--ok)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+select,input,button{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+button{cursor:pointer}button.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}button.sm{padding:3px 9px;font-size:12.5px}
+.shead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow)}
+.co{border-top:4px solid var(--cc);display:flex;flex-direction:column;gap:6px}
+.coname{display:flex;align-items:center;gap:10px;font-weight:600}
+.badge{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;background:var(--cc);flex:none}
+.cobig{font:600 26px Georgia,serif;font-variant-numeric:tabular-nums}
+.met{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px dashed var(--line)}
+.met span:first-child{color:var(--muted)}.met b{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;text-align:right}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;color:var(--sc);background:color-mix(in srgb,var(--sc) 14%,transparent)}
+.High{--sc:var(--bad)}.Medium{--sc:var(--warn)}.Low{--sc:var(--muted)}.Good{--sc:var(--ok)}
+.tl{display:flex;flex-direction:column;gap:8px}
+.tli{display:grid;grid-template-columns:58px 1fr auto;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:9px 14px}
+.dbox{border-radius:8px;text-align:center;padding:4px 0;background:color-mix(in srgb,var(--sc) 14%,transparent);color:var(--sc)}
+.dbox .dd{font:600 22px/1 Georgia,serif}.dbox .mm{font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.what{font-weight:600}.right{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.amt{font-variant-numeric:tabular-nums;font-weight:600}.in{color:var(--ok)}.out{color:var(--bad)}
+.alist{display:flex;flex-direction:column;gap:8px}
+.ai{display:grid;grid-template-columns:auto 1fr;gap:12px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--sc);border-radius:var(--r);padding:11px 16px}
+.ai .act{color:var(--muted);font-size:13px;margin-top:2px}
+.twrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.chart{position:relative;min-height:240px}
+.chart text{fill:var(--muted);font-size:11.5px}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.15);border-radius:8px;padding:6px 9px;font-size:12.5px;white-space:nowrap;z-index:3;display:none}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted)}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.src{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.src:first-child{border-top:0}
+.login{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.login label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+textarea{width:100%;min-height:90px;font:12.5px ui-monospace,Menlo,monospace;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}
+.empty{color:var(--muted);font-size:13.5px;padding:6px 2px}
+.err{color:var(--bad)}
+details summary{cursor:pointer;color:var(--muted)}
+a{color:inherit}
+@media (max-width:560px){.tli{grid-template-columns:50px 1fr}.tli .right{grid-column:2;align-items:flex-start;flex-direction:row;flex-wrap:wrap}}
+@media print{.noprint{display:none!important}.wrap{max-width:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero" id="top">
+    <div class="top">
+      <div>
+        <div class="eyebrow">CityCube Warehousing · CityCube General Trading · Wahid Karak Cafe</div>
+        <h1>Business Command Centre</h1>
+      </div>
+      <div class="bar noprint">
+        <span class="live"><span class="dot" id="livedot"></span><span id="livetxt">Connecting…</span></span>
+        <button class="sm" id="btnSources">Connections</button>
+      </div>
+    </div>
+    <p class="lead" id="lead">Loading your apps…</p>
+    <div class="kpis" id="kpis"></div>
+    <div class="bar noprint">
+      <label class="cap">Company
+        <select id="co">
+          <option value="">All companies</option>
+          <option value="wh">CityCube Warehousing</option>
+          <option value="gt">CityCube General Trading</option>
+          <option value="pos">Wahid Karak Cafe</option>
+        </select>
+      </label>
+      <span class="cap">Live from your Firebase apps. Nothing is entered here.</span>
+    </div>
+  </header>
+
+  <section id="sources" class="card noprint" hidden>
+    <div class="shead"><h2>Connections</h2><span class="cap">Sign in once per app; this browser remembers you.</span></div>
+    <div id="srclist"></div>
+  </section>
+
+  <section id="dates">
+    <div class="shead"><h2>Critical dates and cheques</h2><span class="cap">Soonest first · red within 14 days, amber within 45</span></div>
+    <div class="tl" id="timeline"></div>
+  </section>
+
+  <section id="cheques">
+    <div class="shead"><h2>Post-dated cheques</h2>
+      <span class="legend"><span><i class="sw" style="background:var(--ok)"></i>Received</span><span><i class="sw" style="background:var(--bad)"></i>Issued</span></span></div>
+    <div class="card" style="margin-bottom:12px"><div class="cap" style="margin-bottom:6px">Open cheques by week, next 12 weeks (anything past its date sits in this week)</div><div class="chart" id="chqchart"></div></div>
+    <div class="card twrap"><table><thead><tr><th>Cheque date</th><th>Type</th><th>From / to</th><th>Cheque no.</th><th>Bank</th><th>Company</th><th>App</th><th style="text-align:right">Amount (AED)</th><th>Status</th></tr></thead><tbody id="chqtable"></tbody></table></div>
+  </section>
+
+  <section id="performance">
+    <div class="shead"><h2>Company performance</h2><span class="cap" id="permonth"></span></div>
+    <div class="grid" id="companies"></div>
+    <div class="card" style="margin-top:12px">
+      <div class="shead" style="margin-bottom:4px"><b>Sales and invoicing per month, last 6 months (AED, incl. VAT)</b><span class="legend" id="revlegend"></span></div>
+      <div class="chart" id="revchart"></div>
+    </div>
+  </section>
+
+  <section id="attention">
+    <div class="shead"><h2>Needs your attention</h2><span class="cap">Worked out from your apps, most urgent first</span></div>
+    <div class="alist" id="issues"></div>
+  </section>
+
+  <details id="notes">
+    <summary>How these numbers are worked out</summary>
+    <p class="cap">Everything is read live from your Firebase apps whenever this page is open, and updates the moment anything changes in those apps. <b>CityCube Warehousing</b>: Storage Manager (records, receipts, tax invoices) and Accounts (invoices, receipts &amp; PDCs, supplier bills and payments). <b>CityCube General Trading</b>: CityCube Books (sales, purchases, payments) and Quote Desk (quotes). Amounts are in AED including VAT. “Collected” leaves out cheques that have not cleared yet. Cheques count as open until they are marked cleared or returned in the app that recorded them; an open cheque whose date has arrived shows as “Due – deposit”. VAT returns are due 28 days after each tax period; corporate tax is due 9 months after the financial year ends; both use the VAT period and financial year set in each company’s accounts app. <b>Wahid Karak Cafe</b>: POS orders, day closes and expenses, and the VAT setup in the cafe accounts. <b>HR</b>: employees’ passport, visa, Emirates ID, work permit, insurance and contract expiries, leave requests, pay runs, and company licence and establishment-card dates; HR items appear under the company each employee belongs to.</p>
+  </details>
+  <p class="cap" style="text-align:center">Business Command Centre · reads only, never changes your apps</p>
+</div>
+
+<script>
+'use strict';
+/* ================= configuration ================= */
+const FBV = '10.12.2';
+const SOURCES = [
+  { id: 'wh', name: 'CityCube Warehousing', ini: 'CW', color: 'var(--wh)', apps: 'Storage Manager · Accounts',
+    cfgFrom: 'cc_fbcfg', note: 'Uses the Firebase settings already saved by Storage Manager on this browser.' },
+  { id: 'gt', name: 'CityCube General Trading', ini: 'GT', color: 'var(--gt)', apps: 'Quote Desk · CityCube Books',
+    cfg: { apiKey: 'AIzaSyAtkU9PIG7gc3RK4RRNF1hFo7YvAq1Lni4', authDomain: 'ccfzquotedesk.firebaseapp.com', projectId: 'ccfzquotedesk', appId: '1:304799629280:web:23348cd84cf1547e983585' } },
+  { id: 'pos', name: 'Wahid Karak Cafe', ini: 'WK', color: 'var(--pos)', apps: 'POS · Cafe accounts',
+    cfg: { apiKey: 'AIzaSyBLSjCr2_mnNfSIbJZybVPqiPT6zaGVeRI', authDomain: 'wkcafedxb-19496.firebaseapp.com', projectId: 'wkcafedxb-19496', appId: '1:870221518077:web:a048c2cc9424db9c5a1a94' } },
+  { id: 'hr', name: 'CityCube Group HR', ini: 'HR', color: 'var(--hr)', apps: 'HR Management (all companies)', loginDomain: 'staff.citycube.ae',
+    note: 'Sign in with your HR admin username (for example hr-admin) or full login email.',
+    cfg: { apiKey: 'AIzaSyD4T6y97oDQZ7hIXDjTEOAjscTSurlTplY', authDomain: 'citycube-hr.firebaseapp.com', projectId: 'citycube-hr', appId: '1:357152631180:web:3e1865e95e82a4addb8ea9' } }
+];
+const SRC = Object.fromEntries(SOURCES.map(s => [s.id, s]));
+const LS_CFG = 'bcc_cfg_';
+
+/* ================= helpers ================= */
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return isFinite(n) ? n : 0; };
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const fmt = (n) => (Number(n) || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const aed = (n) => 'AED ' + fmt(n);
+const short = (n) => { n = Number(n) || 0; const a = Math.abs(n); return 'AED ' + (a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e4 ? Math.round(n / 1e3) + 'K' : Math.round(n).toLocaleString('en-AE')); };
+const dubaiNow = () => new Date(Date.now() + 4 * 3600e3);
+const today = () => dubaiNow().toISOString().slice(0, 10);
+const D = (s) => new Date(String(s).slice(0, 10) + 'T00:00:00Z');
+const iso = (d) => d.toISOString().slice(0, 10);
+const addDays = (s, n) => iso(new Date(D(s).getTime() + n * 864e5));
+const monthEnd = (y, m) => iso(new Date(Date.UTC(y, m, 0))); // m is 1-12
+const addMonthsEnd = (s, k) => { const d = D(s); return monthEnd(d.getUTCFullYear(), d.getUTCMonth() + 1 + k); };
+const daysTo = (s) => Math.round((D(s) - D(today())) / 864e5);
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fdate = (s) => { if (!s) return ''; const d = D(s); return d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+function parseCfg(t) { const c = {}; String(t || '').replace(/(\w+)\s*:\s*["']([^"']+)["']/g, (m, k, v) => { c[k] = v; }); return c.apiKey && c.projectId ? c : null; }
+const loadJs = (u) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + u)); document.head.appendChild(s); });
+
+/* ================= state ================= */
+const DATA = { wh: {}, gt: {}, pos: {}, hr: {} };
+const ST = {}; // per source: {state:'setup'|'signedout'|'connecting'|'live'|'error', email, msg, errors:{}}
+const APPS = {};
+SOURCES.forEach(s => ST[s.id] = { state: s.pending ? 'pending' : 'setup', errors: {} });
+let renderTimer = null;
+const scheduleRender = () => { clearTimeout(renderTimer); renderTimer = setTimeout(render, 120); };
+
+function cfgFor(s) {
+  if (s.cfg) return s.cfg;
+  const own = lsGet(LS_CFG + s.id); if (own && own.apiKey) return own;
+  if (s.cfgFrom) { const c = lsGet(s.cfgFrom); if (c && c.apiKey) return c; }
+  return null;
+}
+
+/* ================= Firebase ================= */
+let SDK = null;
+async function sdk() {
+  if (SDK) return SDK;
+  for (const f of ['app', 'auth', 'firestore']) await loadJs(`https://www.gstatic.com/firebasejs/${FBV}/firebase-${f}-compat.js`);
+  SDK = window.firebase; return SDK;
+}
+async function startSource(s) {
+  const cfg = cfgFor(s); if (!cfg) { ST[s.id].state = 'setup'; scheduleRender(); return; }
+  ST[s.id].state = 'connecting'; scheduleRender();
+  try { await sdk(); } catch (e) { ST[s.id] = { state: 'error', msg: e.message, errors: {} }; scheduleRender(); return; }
+  let app = APPS[s.id];
+  if (!app) { app = SDK.initializeApp(cfg, 'bcc_' + s.id); APPS[s.id] = app; }
+  const auth = app.auth();
+  auth.setPersistence(SDK.auth.Auth.Persistence.LOCAL).catch(() => {});
+  auth.onAuthStateChanged(u => {
+    if (!u) { ST[s.id].state = 'signedout'; ST[s.id].email = ''; scheduleRender(); return; }
+    ST[s.id].state = 'live'; ST[s.id].email = u.email || ''; scheduleRender();
+    attach(s.id, app.firestore());
+  });
+}
+const UNSUB = {};
+function attach(id, fs) {
+  (UNSUB[id] || []).forEach(f => { try { f(); } catch (e) { } });
+  UNSUB[id] = [];
+  const put = (key, ref, isDoc) => {
+    const u = ref.onSnapshot(snap => {
+      if (isDoc) DATA[id][key] = snap.exists ? snap.data() : null;
+      else DATA[id][key] = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
+      delete ST[id].errors[key]; ST[id].last = new Date(); scheduleRender();
+    }, err => { ST[id].errors[key] = err.code === 'permission-denied' ? 'no permission' : (err.message || err.code); DATA[id][key] = isDoc ? null : []; scheduleRender(); });
+    UNSUB[id].push(u);
+  };
+  if (id === 'wh') {
+    put('records', fs.collection('records'));
+    put('payments', fs.collection('payments'));
+    put('invoices', fs.collection('invoices').where('date', '>=', addDays(today(), -400)));
+    const bk = fs.collection('acc').doc('books');
+    ['receipts', 'payments', 'invoices', 'bills', 'customers', 'vendors', 'meta'].forEach(c => put('acc_' + c, bk.collection(c)));
+  }
+  if (id === 'gt') {
+    ['sales', 'purchases', 'payments', 'contacts'].forEach(c => put('bk_' + c, fs.collection('bk_' + c)));
+    put('settings', fs.doc('config/settings'), true);
+    put('quotes', fs.collection('quotes'));
+  }
+  if (id === 'pos') {
+    const from = addDays(today(), -200);
+    put('orders', fs.collection('orders').where('date', '>=', from));
+    put('close', fs.collection('close').where('date', '>=', addDays(today(), -60)));
+    put('exp', fs.collection('exp').where('m', '>=', from.slice(0, 7)));
+    put('settings', fs.doc('cfg/settings'), true);
+    put('accset', fs.doc('acc/set'), true);
+  }
+  if (id === 'hr') {
+    ['companies', 'employees', 'leaves', 'payruns'].forEach(c => put(c, fs.collection(c)));
+    put('settings', fs.doc('settings/main'), true);
+    put('files', fs.collection('files').where('status', '==', 'review'));
+  }
+}
+async function signIn(id, email, pass) {
+  const app = APPS[id]; if (!app) return 'Not set up';
+  if (SRC[id].loginDomain && email && !email.includes('@')) email = email + '@' + SRC[id].loginDomain;
+  try { await app.auth().signInWithEmailAndPassword(email, pass); return ''; }
+  catch (e) { return /network/i.test(e.code || '') ? 'No internet connection' : 'Wrong email or password'; }
+}
+
+/* ================= model ================= */
+const L = (id, k) => DATA[id][k] || [];
+function chequeStatus(date, settled) { if (settled) return settled; return date && date <= today() ? 'Due – deposit' : 'Pending'; }
+const isOpenCheque = (c) => c.status === 'Pending' || c.status === 'Due – deposit';
+
+function buildWH() {
+  const out = { cheques: [], dates: [], issues: [], kpi: {}, months: {} };
+  const t = today(), mStart = t.slice(0, 8) + '01', inM = (d) => d && d >= mStart && d <= t;
+  const recs = L('wh', 'records'), pays = L('wh', 'payments'), invs = L('wh', 'invoices');
+  const meta = Object.fromEntries(L('wh', 'acc_meta').map(d => [d.id, d]));
+  const co = meta.company || {};
+  const cust = Object.fromEntries(L('wh', 'acc_customers').map(c => [c.id, c.name || c.company || c.id]));
+  const vend = Object.fromEntries(L('wh', 'acc_vendors').map(c => [c.id, c.name || c.company || c.id]));
+  const aInv = L('wh', 'acc_invoices'), aRc = L('wh', 'acc_receipts'), aBill = L('wh', 'acc_bills'), aPay = L('wh', 'acc_payments');
+  // cheques: Storage Manager receipts paid by cheque
+  pays.filter(p => /cheque/i.test(p.mode || '')).forEach(p => {
+    const date = p.chqDate || p.date, st = p.chq === 'Bounced' ? 'Bounced' : p.chq === 'Cleared' ? 'Cleared' : (p.void ? null : '');
+    if (st === null) return;
+    out.cheques.push({ key: 'whs-' + p.id, date, dir: 'Received', party: p.customer || p.cid, no: p.ref || '', bank: p.bank || '', amount: num(p.amount), co: 'wh', app: 'Storage Manager', status: chequeStatus(date, st), ref: p.no });
+  });
+  // cheques: Accounts receipts & supplier payments by PDC
+  aRc.filter(r => r.status === 'posted' && r.method === 'pdc').forEach(r => {
+    const st = r.pdcStatus === 'cleared' ? 'Cleared' : r.pdcStatus === 'bounced' ? 'Bounced' : '';
+    out.cheques.push({ key: 'wha-' + r.id, date: r.chqDate || r.date, dir: 'Received', party: cust[r.custId] || '', no: r.chqNo || '', bank: r.chqBank || '', amount: num(r.amount), co: 'wh', app: 'Accounts', status: chequeStatus(r.chqDate || r.date, st), ref: r.no });
+  });
+  aPay.filter(p => p.status === 'posted' && p.method === 'pdc').forEach(p => {
+    const st = p.pdcStatus === 'cleared' ? 'Cleared' : p.pdcStatus === 'bounced' ? 'Bounced' : '';
+    out.cheques.push({ key: 'whp-' + p.id, date: p.chqDate || p.date, dir: 'Issued', party: vend[p.vendId] || '', no: p.chqNo || '', bank: p.chqBank || '', amount: num(p.amount), co: 'wh', app: 'Accounts', status: chequeStatus(p.chqDate || p.date, st), ref: p.no });
+  });
+  // receivables
+  const paidInv = {}; aRc.filter(r => r.status === 'posted' && !(r.method === 'pdc' && r.pdcStatus === 'bounced')).forEach(r => (r.allocations || []).forEach(a => { paidInv[a.invId] = (paidInv[a.invId] || 0) + num(a.amt); }));
+  let accOwed = 0, overdue = [];
+  aInv.filter(i => i.status === 'issued').forEach(i => {
+    const bal = r2(num(i.totalAed || i.total) - (paidInv[i.id] || 0)); if (bal <= 0.004) return; accOwed += bal;
+    if (i.due) { if (i.due < t) overdue.push({ no: i.no, who: cust[i.custId] || '', bal, due: i.due }); else if (daysTo(i.due) <= 60) out.dates.push({ date: i.due, item: `Invoice ${i.no || ''} from ${cust[i.custId] || 'customer'} due – ${aed(bal)}`, kind: 'Receivable', co: 'wh', app: 'Accounts' }); }
+  });
+  const paidBill = {}; aPay.filter(p => p.status === 'posted').forEach(p => (p.allocations || []).forEach(a => { paidBill[a.billId] = (paidBill[a.billId] || 0) + num(a.amt); }));
+  let owedSup = 0;
+  aBill.filter(b => b.status === 'posted' && b.kind !== 'credit').forEach(b => {
+    const bal = r2(num(b.total) - (paidBill[b.id] || 0)); if (bal <= 0.004) return; owedSup += bal;
+    const due = b.due || b.dueDate; if (due && due >= t && daysTo(due) <= 60) out.dates.push({ date: due, item: `Pay ${vend[b.vendId] || 'supplier'} bill ${b.no || b.ref || ''} – ${aed(bal)}`, kind: 'Payable', co: 'wh', app: 'Accounts' });
+    else if (due && due < t) out.issues.push({ sev: 'High', co: 'wh', area: 'Payables', issue: `Supplier bill ${b.no || b.ref || ''} to ${vend[b.vendId] || 'supplier'} is overdue (${aed(bal)}, due ${fdate(due)})`, act: 'Pay it in Accounts › Supplier Payments' });
+  });
+  const active = recs.filter(r => !r.outDone);
+  const storOwed = recs.reduce((s, r) => s + Math.max(0, num(r.balance)), 0);
+  // KPIs
+  const storInvM = invs.filter(i => inM(i.date)).reduce((s, i) => s + num(i.total), 0);
+  const accInvM = aInv.filter(i => i.status === 'issued' && inM(i.date)).reduce((s, i) => s + num(i.totalAed || i.total), 0);
+  const collM = pays.filter(p => !p.void && p.type !== 'Security deposit' && inM(p.date) && !(/cheque/i.test(p.mode || '') && p.chq !== 'Cleared' && (p.chqDate || p.date) > t)).reduce((s, p) => s + num(p.amount), 0)
+    + aRc.filter(r => r.status === 'posted' && inM(r.method === 'pdc' ? (r.pdcStatus === 'cleared' ? (r.clearDate || r.date) : '') : r.date)).reduce((s, r) => s + num(r.amount), 0);
+  out.kpi = [
+    { l: 'Invoiced this month', v: aed(storInvM + accInvM), big: true },
+    { l: 'Collected this month', v: aed(collM) },
+    { l: 'Owed by customers', v: aed(storOwed + accOwed) },
+    { l: 'Owed to suppliers', v: aed(owedSup) },
+    { l: 'Customers in storage', v: String(active.length) }
+  ];
+  invs.forEach(i => { const m = String(i.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(i.total); });
+  aInv.filter(i => i.status === 'issued').forEach(i => { const m = String(i.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(i.totalAed || i.total); });
+  // storage KYC expiries & balances on closed jobs
+  active.forEach(r => { if (r.idexp && r.idexp >= t && daysTo(r.idexp) <= 60) out.dates.push({ date: r.idexp, item: `Storage customer ${r.cid}: ID on file expires`, kind: 'KYC', co: 'wh', app: 'Storage Manager' }); });
+  const expired = active.filter(r => r.idexp && r.idexp < t);
+  if (expired.length) out.issues.push({ sev: 'Medium', co: 'wh', area: 'KYC', issue: `${expired.length} customer${expired.length > 1 ? 's' : ''} in storage with an expired ID on file (${expired.slice(0, 4).map(r => r.cid).join(', ')}${expired.length > 4 ? '…' : ''})`, act: 'Collect a valid ID copy and update the record' });
+  const closedBal = recs.filter(r => r.outDone && num(r.balance) > 0.004);
+  if (closedBal.length) out.issues.push({ sev: 'Medium', co: 'wh', area: 'Receivables', issue: `${closedBal.length} closed storage job${closedBal.length > 1 ? 's still owe' : ' still owes'} ${aed(closedBal.reduce((s, r) => s + num(r.balance), 0))}`, act: 'Collect or write off in Storage Manager' });
+  if (overdue.length) out.issues.push({ sev: 'High', co: 'wh', area: 'Receivables', issue: `${overdue.length} Accounts invoice${overdue.length > 1 ? 's' : ''} overdue, ${aed(overdue.reduce((s, o) => s + o.bal, 0))} in total (oldest ${overdue.sort((a, b) => a.due < b.due ? -1 : 1)[0].no})`, act: 'Chase payment and record receipts in Accounts' });
+  // compliance
+  if (meta.company) {
+    const miss = [['trn', 'TRN'], ['licence', 'trade licence no.'], ['iban', 'IBAN']].filter(([k]) => !String(co[k] || '').trim()).map(x => x[1]);
+    if (miss.length) out.issues.push({ sev: 'High', co: 'wh', area: 'Tax / compliance', issue: `Company profile in Accounts is missing: ${miss.join(', ')}`, act: 'Fill them in under Accounts › Company & Settings' });
+    vatDates(out, 'wh', 'Accounts', co.vatFreq === 'M' ? 'M' : co.vatFirstEnd ? 'Qm' + co.vatFirstEnd : 'Q1', true);
+    fyDates(out, 'wh', 'Accounts', num(co.fyStart) || 1);
+  }
+  return out;
+}
+
+function calcDoc(d, side) {
+  const rate = num(d.rate) || 1; let net = 0, vat = 0;
+  (d.lines || []).forEach(l => {
+    const code = l.vat || 'SR', n = r2(num(l.qty) * num(l.price) * (1 - num(l.disc) / 100));
+    const vr = (code === 'SR' || code === 'SRN' || code === 'RC' || code === 'IM') ? 0.05 : 0;
+    const payable = side === 'S' ? true : (code === 'SR' || code === 'SRN');
+    net += n; if (payable) vat += r2(n * vr);
+  });
+  if (!(d.lines || []).length && d.total) return r2(num(d.total) * rate);
+  return r2((net + vat) * rate);
+}
+function buildGT() {
+  const out = { cheques: [], dates: [], issues: [], kpi: {}, months: {} };
+  const t = today(), mStart = t.slice(0, 8) + '01', inM = (d) => d && d >= mStart && d <= t;
+  const sales = L('gt', 'bk_sales'), purch = L('gt', 'bk_purchases'), pays = L('gt', 'bk_payments');
+  const ct = Object.fromEntries(L('gt', 'bk_contacts').map(c => [c.id, c.name || c.company || c.id]));
+  const set = DATA.gt.settings || null;
+  const live = (d) => d && d.status === 'posted';
+  pays.filter(p => live(p) && p.method === 'pdc').forEach(p => {
+    const st = p.clearedDate ? 'Cleared' : p.bouncedDate ? 'Bounced' : '';
+    out.cheques.push({ key: 'gtb-' + p.id, date: p.chequeDate || p.date, dir: p.kind === 'receipt' ? 'Received' : 'Issued', party: ct[p.contactId] || '', no: p.chequeNo || '', bank: p.chequeBank || '', amount: r2(num(p.amount) * (num(p.rate) || 1)), co: 'gt', app: 'CityCube Books', status: chequeStatus(p.chequeDate || p.date, st), ref: p.no });
+  });
+  const paid = {}; pays.forEach(p => { if (!live(p) || (p.method === 'pdc' && p.bouncedDate && !p.clearedDate)) return; (p.allocations || []).forEach(a => { paid[a.docId] = (paid[a.docId] || 0) + num(a.amount) * (num(p.rate) || 1); }); });
+  sales.filter(c => live(c) && c.type === 'credit' && c.againstId).forEach(c => { paid[c.againstId] = (paid[c.againstId] || 0) + calcDoc(c, 'S'); });
+  purch.filter(c => live(c) && c.type === 'debit' && c.againstId).forEach(c => { paid[c.againstId] = (paid[c.againstId] || 0) + calcDoc(c, 'P'); });
+  let owed = 0, owing = 0; const od = [];
+  const invs = sales.filter(d => live(d) && d.type === 'invoice');
+  invs.forEach(d => {
+    const tot = calcDoc(d, 'S'), bal = r2(tot - (paid[d.id] || 0)); const m = String(d.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + tot;
+    if (bal <= 0.004) return; owed += bal;
+    if (d.dueDate && d.dueDate < t) od.push({ no: d.no, bal, due: d.dueDate });
+    else if (d.dueDate && daysTo(d.dueDate) <= 60) out.dates.push({ date: d.dueDate, item: `Invoice ${d.no || ''} from ${ct[d.contactId] || 'customer'} due – ${aed(bal)}`, kind: 'Receivable', co: 'gt', app: 'CityCube Books' });
+  });
+  const odBills = [];
+  purch.filter(d => live(d) && d.type === 'bill' && !d.paidFrom).forEach(d => {
+    const bal = r2(calcDoc(d, 'P') - (paid[d.id] || 0)); if (bal <= 0.004) return; owing += bal;
+    if (d.dueDate && d.dueDate < t) odBills.push({ no: d.no, bal, who: ct[d.contactId] || '' });
+    else if (d.dueDate && daysTo(d.dueDate) <= 60) out.dates.push({ date: d.dueDate, item: `Pay ${ct[d.contactId] || 'supplier'} bill ${d.no || ''} – ${aed(bal)}`, kind: 'Payable', co: 'gt', app: 'CityCube Books' });
+  });
+  if (od.length) out.issues.push({ sev: 'High', co: 'gt', area: 'Receivables', issue: `${od.length} sales invoice${od.length > 1 ? 's' : ''} overdue, ${aed(od.reduce((s, o) => s + o.bal, 0))} in total`, act: 'Chase payment and record receipts in Books' });
+  if (odBills.length) out.issues.push({ sev: 'High', co: 'gt', area: 'Payables', issue: `${odBills.length} supplier bill${odBills.length > 1 ? 's' : ''} overdue, ${aed(odBills.reduce((s, o) => s + o.bal, 0))} in total`, act: 'Pay them in Books › Payments' });
+  const quotes = L('gt', 'quotes');
+  const CLOSED = /revised|cancel|lost|won|accept|invoic|expired|convert|declin|rejected/i;
+  const openQ = quotes.filter(q => q.kind !== 'invoice' && !CLOSED.test(q.status || ''));
+  const salesM = invs.filter(d => inM(d.date)).reduce((s, d) => s + calcDoc(d, 'S'), 0);
+  const recM = pays.filter(p => live(p) && p.kind === 'receipt' && inM(p.date)).reduce((s, p) => s + num(p.amount) * (num(p.rate) || 1), 0);
+  out.kpi = [
+    { l: 'Sales invoiced this month', v: aed(salesM), big: true },
+    { l: 'Received this month', v: aed(recM) },
+    { l: 'Owed by customers', v: aed(owed) },
+    { l: 'Owed to suppliers', v: aed(owing) },
+    { l: 'Open quotes', v: String(openQ.length) }
+  ];
+  if (set) {
+    if (!String(set.trn || '').trim() && set.vatRegistered !== false) out.issues.push({ sev: 'High', co: 'gt', area: 'Tax / compliance', issue: 'TRN is not set in CityCube Books, so tax invoices go out without it', act: 'Add it under Books › Settings' });
+    if (set.licenceExpiry) { const n = daysTo(set.licenceExpiry); if (n < 0) out.issues.push({ sev: 'High', co: 'gt', area: 'Licence', issue: `Trade licence expired on ${fdate(set.licenceExpiry)}`, act: 'Renew with RAKEZ and update the date in Books' }); else if (n <= 90) out.dates.push({ date: set.licenceExpiry, item: 'Trade licence expires', kind: 'Licence', co: 'gt', app: 'CityCube Books' }); }
+    if (set.vatRegistered !== false) vatDates(out, 'gt', 'CityCube Books', set.vatPeriod || 'Q1');
+    fyDates(out, 'gt', 'CityCube Books', num(set.fyStartMonth) || 1);
+  }
+  return out;
+}
+/* VAT: code 'M' monthly, 'Q1' Mar/Jun/Sep/Dec, 'Q2' Apr/Jul/Oct/Jan, 'Q3' May/Aug/Nov/Feb, 'QmN' quarters ending month N */
+function vatDates(out, co, app, code) {
+  const t = today(), d0 = D(t); let y = d0.getUTCFullYear(), m = d0.getUTCMonth() + 1 - 2; // start 2 months back
+  let endMonths;
+  if (code === 'M') endMonths = [1,2,3,4,5,6,7,8,9,10,11,12];
+  else { const first = code.startsWith('Qm') ? num(code.slice(2)) : ({ Q1: 3, Q2: 4, Q3: 5 }[code] || 3); endMonths = [0, 3, 6, 9].map(k => ((first - 1 + k) % 12) + 1); }
+  let found = 0;
+  for (let i = 0; i < 16 && found < 2; i++) {
+    let mm = m + i, yy = y; while (mm < 1) { mm += 12; yy--; } while (mm > 12) { mm -= 12; yy++; }
+    if (!endMonths.includes(mm)) continue;
+    const end = monthEnd(yy, mm), due = addDays(end, 28);
+    if (due < t) continue;
+    const label = code === 'M' ? MON[mm - 1] + ' ' + yy : 'period ending ' + fdate(end);
+    if (end >= t) out.dates.push({ date: end, item: `VAT ${label} closes`, kind: 'Tax', co, app });
+    out.dates.push({ date: due, item: `VAT return and payment due (${label})`, kind: 'Tax', co, app });
+    found++;
+  }
+}
+function fyDates(out, co, app, fs) {
+  const t = today(), d0 = D(t); let y = d0.getUTCFullYear();
+  const endM = fs === 1 ? 12 : fs - 1;
+  let fyEnd = monthEnd(y, endM); if (fyEnd < t) fyEnd = monthEnd(y + 1, endM);
+  const prevEnd = monthEnd(D(fyEnd).getUTCFullYear() - 1, endM);
+  let ctDue = addMonthsEnd(prevEnd, 9); if (ctDue < t) ctDue = addMonthsEnd(fyEnd, 9);
+  if (daysTo(fyEnd) <= 120) out.dates.push({ date: fyEnd, item: 'Financial year ends: year-end close and stock count', kind: 'Accounts', co, app });
+  out.dates.push({ date: ctDue, item: `Corporate tax return and payment due (year ending ${fdate(ctDue === addMonthsEnd(prevEnd, 9) ? prevEnd : fyEnd)})`, kind: 'Tax', co, app });
+}
+
+const OPEN_ST = ['new', 'open', 'accepted', 'preparing', 'ready'];
+function buildPOS() {
+  const out = { cheques: [], dates: [], issues: [], kpi: {}, months: {} };
+  const t = today(), mStart = t.slice(0, 8) + '01';
+  const orders = [];
+  L('pos', 'orders').forEach(d => { const o = d.o || {}; for (const id in o) orders.push(Object.assign({ id }, o[id])); });
+  const sold = orders.filter(o => o.status !== 'cancelled' && !o.del);
+  const sum = (l, f) => l.reduce((s, o) => s + num(f(o)), 0);
+  const thisM = sold.filter(o => (o.date || '') >= mStart), todayO = sold.filter(o => o.date === t);
+  const netM = sum(thisM, o => o.net != null ? o.net : num(o.total) / 1.05), costM = sum(thisM, o => (o.lines || []).reduce((s, l) => s + num(l.c) * num(l.q), 0));
+  const exps = []; L('pos', 'exp').forEach(d => { const o = d.o || {}; for (const id in o) exps.push(o[id]); });
+  const expM = exps.filter(e => !e.del && (e.date || '') >= mStart).reduce((s, e) => s + num(e.amt), 0);
+  sold.forEach(o => { const m = String(o.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(o.total); });
+  out.kpi = [
+    { l: 'Sales this month (incl. VAT)', v: aed(sum(thisM, o => o.total)), big: true },
+    { l: 'Sales today', v: aed(sum(todayO, o => o.total)) + ' · ' + todayO.length + (todayO.length === 1 ? ' order' : ' orders') },
+    { l: 'Orders this month', v: thisM.length + (thisM.length ? ' · avg ' + aed(sum(thisM, o => o.total) / thisM.length) : '') },
+    { l: 'Food-cost margin', v: netM > 0 ? Math.round((netM - costM) / netM * 1000) / 10 + '%' : '—' },
+    { l: 'Expenses this month', v: aed(expM) }
+  ];
+  // open orders from earlier days
+  const stale = orders.filter(o => OPEN_ST.includes(o.status) && (o.date || '') < t && !o.del);
+  if (stale.length) out.issues.push({ sev: 'High', co: 'pos', area: 'POS', issue: `${stale.length} order${stale.length > 1 ? 's' : ''} from earlier days still open (${aed(sum(stale, o => o.total))})`, act: `Mark ${stale.length > 1 ? 'them' : 'it'} served or cancel ${stale.length > 1 ? 'them' : 'it'} in the POS` });
+  // day closes
+  const closes = Object.fromEntries(L('pos', 'close').filter(c => /^\d{4}-\d{2}-\d{2}$/.test(c.id || '')).map(c => [c.id, c]));
+  const days = Array.from(new Set(sold.map(o => o.date))).filter(d => d && d < t && d >= addDays(t, -30)).sort();
+  const unclosed = days.filter(d => !(closes[d] && closes[d].closed));
+  if (unclosed.length) out.issues.push({ sev: 'High', co: 'pos', area: 'Cash', issue: `${unclosed.length} trading day${unclosed.length > 1 ? 's' : ''} in the last 30 not closed (${unclosed.slice(-4).map(fdate).join(', ')})`, act: 'Count the drawer and close each day in the POS' });
+  const short = Object.values(closes).filter(c => c.closed && !c.noCount && Math.abs(num(c.diff)) >= 1 && c.date >= addDays(t, -30));
+  if (short.length) out.issues.push({ sev: 'Medium', co: 'pos', area: 'Cash', issue: `Cash difference on ${short.length} day${short.length > 1 ? 's' : ''} in the last 30 (net ${aed(short.reduce((s, c) => s + num(c.diff), 0))})`, act: 'Check the day-close notes with the cashier' });
+  const last = sold.map(o => o.date).sort().pop();
+  if (ST.pos.state === 'live' && !ST.pos.errors.orders && (!last || daysTo(last) <= -3)) out.issues.push({ sev: 'High', co: 'pos', area: 'POS', issue: last ? `No sales recorded since ${fdate(last)}` : 'No sales recorded in the last 200 days', act: 'Check the POS is in use and online' });
+  const set = DATA.pos.settings || {}, acc = DATA.pos.accset || null;
+  if (DATA.pos.settings && !String(set.trn || (acc && acc.trn) || '').trim()) out.issues.push({ sev: 'High', co: 'pos', area: 'Tax / compliance', issue: 'TRN is not set in the POS, but receipts charge 5% VAT', act: 'Add it under POS › Settings' });
+  if (set.licenseExp) { const n = daysTo(set.licenseExp); if (n < 0) out.issues.push({ sev: 'High', co: 'pos', area: 'Licence', issue: `Trade licence expired on ${fdate(set.licenseExp)}`, act: 'Renew with DET and update the date in POS settings' }); else if (n <= 90) out.dates.push({ date: set.licenseExp, item: 'Trade licence expires', kind: 'Licence', co: 'pos', app: 'POS' }); }
+  if (acc && acc.start) {
+    if (acc.vatReg !== false) vatDates(out, 'pos', 'Cafe accounts', acc.vatFreq === 'm' ? 'M' : 'Qm' + (((num(acc.vatStart) || 1) + 1) % 12 + 1));
+    fyDates(out, 'pos', 'Cafe accounts', num(acc.fyStart) || 1);
+  }
+  return out;
+}
+
+const HR_DOCS = [['passportExp', 'Passport'], ['visaExp', 'Residence visa'], ['eidExp', 'Emirates ID'], ['permitExp', 'Work permit'], ['insExp', 'Health insurance'], ['iloeExp', 'ILOE insurance'], ['contractEnd', 'Contract']];
+function hrCo(companyId) {
+  const c = (L('hr', 'companies').find(x => x.id === companyId) || {});
+  const n = ((c.name || '') + ' ' + (c.short || '') + ' ' + companyId).toLowerCase();
+  return /wahid|karak|cafe/.test(n) ? 'pos' : /trading|-gt\b|general/.test(n) ? 'gt' : /wareh|-wh\b|storage/.test(n) ? 'wh' : 'hr';
+}
+function buildHR() {
+  const out = { cheques: [], dates: [], issues: [], kpi: {}, months: {}, hrByCo: {} };
+  const t = today(), win = num((DATA.hr.settings || {}).alertDays) || 60;
+  const emps = L('hr', 'employees').filter(e => e.status !== 'exited');
+  const expired = {}, soon = {};
+  emps.forEach(e => {
+    const co = hrCo(e.companyId);
+    HR_DOCS.forEach(([k, n]) => {
+      if (!e[k]) return; const d = daysTo(e[k]);
+      if (d < 0) (expired[co] = expired[co] || []).push(`${e.name} – ${n}`);
+      else if (d <= win) { (soon[co] = soon[co] || []).push(1); out.dates.push({ date: e[k], item: `${e.name} – ${n} expires`, kind: 'HR', co, app: 'HR' }); }
+    });
+  });
+  Object.entries(expired).forEach(([co, l]) => out.issues.push({ sev: 'High', co, area: 'HR documents', issue: `${l.length} employee document${l.length > 1 ? 's' : ''} expired: ${l.slice(0, 3).join('; ')}${l.length > 3 ? '…' : ''}`, act: 'Renew and update the employee record in HR' }));
+  L('hr', 'companies').forEach(c => {
+    const co = hrCo(c.id);
+    [['licenseExp', 'Trade licence'], ['estExp', 'Establishment card']].forEach(([k, n]) => {
+      if (!c[k]) return; const d = daysTo(c[k]);
+      if (d < 0) out.issues.push({ sev: 'High', co, area: 'Licence', issue: `${n} for ${c.short || c.name} expired on ${fdate(c[k])}`, act: 'Renew it and update the company in HR' });
+      else if (d <= Math.max(win, 90)) out.dates.push({ date: c[k], item: `${n} expires (${c.short || c.name})`, kind: 'Licence', co, app: 'HR' });
+    });
+  });
+  const pend = L('hr', 'leaves').filter(l => l.status === 'pending');
+  const pendBy = {}; pend.forEach(l => { const e = emps.find(x => x.id === l.empId); const co = hrCo(e ? e.companyId : ''); (pendBy[co] = pendBy[co] || []).push(l); });
+  Object.entries(pendBy).forEach(([co, l]) => out.issues.push({ sev: 'Medium', co, area: 'Leave', issue: `${l.length} leave request${l.length > 1 ? 's' : ''} waiting for approval`, act: 'Approve or reject them in HR › Leave' }));
+  L('hr', 'leaves').filter(l => l.status === 'approved' && l.from >= t && daysTo(l.from) <= 21).forEach(l => { const e = emps.find(x => x.id === l.empId); if (e) out.dates.push({ date: l.from, item: `${e.name} starts ${l.type || ''} leave until ${fdate(l.to)}`, kind: 'Leave', co: hrCo(e.companyId), app: 'HR' }); });
+  // payroll: each company with staff should have a final pay run for last month by the 10th
+  const d0 = D(t), prevM = iso(new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - 1, 1))).slice(0, 7), curM = t.slice(0, 7);
+  const runs = L('hr', 'payruns');
+  const prevEnd = monthEnd(num(prevM.slice(0, 4)), num(prevM.slice(5)));
+  Array.from(new Set(emps.map(e => e.companyId))).forEach(cid => {
+    const co = hrCo(cid), cName = (L('hr', 'companies').find(c => c.id === cid) || {}).short || cid;
+    const done = (m) => runs.some(r => r.companyId === cid && r.month === m && r.status === 'final');
+    const staffLastMonth = emps.some(e => e.companyId === cid && (!e.join || e.join <= prevEnd));
+    if (staffLastMonth && !done(prevM) && d0.getUTCDate() > 10) out.issues.push({ sev: 'High', co, area: 'Payroll', issue: `${MON[num(prevM.slice(5)) - 1]} payroll for ${cName} is not finalised`, act: 'Finalise the pay run and pay salaries through WPS' });
+    if (!done(curM)) out.dates.push({ date: monthEnd(d0.getUTCFullYear(), d0.getUTCMonth() + 1), item: `Run ${MON[d0.getUTCMonth()]} payroll and pay salaries through WPS (${cName})`, kind: 'Payroll', co, app: 'HR' });
+  });
+  const rev = L('hr', 'files').length;
+  if (rev) out.issues.push({ sev: 'Low', co: 'hr', area: 'HR documents', issue: `${rev} document${rev > 1 ? 's' : ''} uploaded by employees waiting for HR to check`, act: 'Review them in HR' });
+  const f = coF(), mine = emps.filter(e => !f || hrCo(e.companyId) === f);
+  const coSoon = Object.entries(soon).filter(([co]) => !f || co === f).reduce((s, [, l]) => s + l.length, 0);
+  const coExp = Object.entries(expired).filter(([co]) => !f || co === f).reduce((s, [, l]) => s + l.length, 0);
+  out.kpi = [
+    { l: 'Employees', v: String(mine.length), big: true },
+    { l: `Documents expiring in ${win} days`, v: String(coSoon) },
+    { l: 'Documents already expired', v: String(coExp) },
+    { l: 'Leave requests waiting', v: String(pend.filter(l => { const e = emps.find(x => x.id === l.empId); return !f || (e && hrCo(e.companyId) === f); }).length) },
+    { l: 'Monthly payroll (last final run)', v: aed(runs.filter(r => r.status === 'final' && r.month === prevM && (!f || mine.some(e => e.companyId === r.companyId))).reduce((s, r) => s + num((r.totals || {}).net), 0)) }
+  ];
+  return out;
+}
+
+function build() {
+  const B = { wh: buildWH, gt: buildGT, pos: buildPOS, hr: buildHR };
+  const M = { cheques: [], dates: [], issues: [], kpi: {}, months: {} };
+  for (const id in B) {
+    if (ST[id].state !== 'live') continue;
+    let p; try { p = B[id](); } catch (e) { console.error(e); M.issues.push({ sev: 'Low', co: id, area: 'Dashboard', issue: `Could not work out ${SRC[id].name} figures: ${e.message}`, act: 'Tell Claude so the dashboard can be fixed' }); continue; }
+    M.cheques.push(...p.cheques); M.dates.push(...p.dates); M.issues.push(...p.issues); M.kpi[id] = p.kpi; if (id !== 'hr') M.months[id] = p.months;
+  }
+  // cheque-driven issues
+  const due = M.cheques.filter(c => c.status === 'Due – deposit');
+  ['wh', 'gt', 'pos'].forEach(co => {
+    const dIn = due.filter(c => c.co === co && c.dir === 'Received'), dOut = due.filter(c => c.co === co && c.dir === 'Issued');
+    if (dIn.length) M.issues.push({ sev: 'High', co, area: 'Cheques', issue: `${dIn.length} received cheque${dIn.length > 1 ? 's' : ''} ready to deposit (${aed(dIn.reduce((s, c) => s + c.amount, 0))})`, act: `Deposit ${dIn.length > 1 ? 'them' : 'it'}, then mark ${dIn.length > 1 ? 'them' : 'it'} cleared in ${dIn[0].app}` });
+    if (dOut.length) M.issues.push({ sev: 'High', co, area: 'Cheques', issue: `${dOut.length} issued cheque${dOut.length > 1 ? 's' : ''} due now (${aed(dOut.reduce((s, c) => s + c.amount, 0))}): make sure the bank balance covers ${dOut.length > 1 ? 'them' : 'it'}`, act: 'Check the bank balance today' });
+    const b = M.cheques.filter(c => c.co === co && c.status === 'Bounced' && daysTo(c.date) >= -60);
+    if (b.length) M.issues.push({ sev: 'High', co, area: 'Cheques', issue: `${b.length} cheque${b.length > 1 ? 's' : ''} returned unpaid in the last 60 days (${aed(b.reduce((s, c) => s + c.amount, 0))})`, act: 'Follow up with the drawer; the balance is back on their account' });
+  });
+  M.dates.filter(d => d.kind === 'Tax' && daysTo(d.date) <= 14).forEach(d => M.issues.push({ sev: 'High', co: d.co, area: 'Tax / compliance', issue: `${d.item} in ${daysTo(d.date)} day${daysTo(d.date) === 1 ? '' : 's'} (${fdate(d.date)})`, act: 'Prepare and file on EmaraTax' }));
+  // connection issues
+  SOURCES.forEach(s => {
+    const st = ST[s.id];
+    if (s.pending) return;
+    if (st.state === 'setup') M.issues.push({ sev: 'Medium', co: s.id, area: 'Connection', issue: `${s.name} isn’t connected on this browser yet`, act: 'Open Connections above and set it up' });
+    else if (st.state === 'signedout') M.issues.push({ sev: 'Medium', co: s.id, area: 'Connection', issue: `Sign in to ${s.name} to see its figures`, act: 'Open Connections above and sign in' });
+    const errs = Object.keys(st.errors || {});
+    if (st.state === 'live' && errs.length) M.issues.push({ sev: 'Low', co: s.id, area: 'Connection', issue: `${s.name}: your login can’t read ${errs.map(k => k.replace(/^(acc_|bk_)/, '')).join(', ')}`, act: 'Ask the app owner to give your login access (admin or accountant)' });
+  });
+  const rank = { High: 0, Medium: 1, Low: 2 };
+  M.issues.sort((a, b) => rank[a.sev] - rank[b.sev]);
+  // timeline
+  const tl = M.dates.filter(d => d.date >= today()).map(d => ({ ...d, amount: null }))
+    .concat(M.cheques.filter(isOpenCheque).map(c => ({ date: c.date, item: (c.dir === 'Issued' ? 'Cheque to ' : 'Cheque from ') + (c.party || '—') + (c.no ? ' · #' + c.no : ''), kind: c.dir === 'Issued' ? 'Cheque issued' : 'Cheque received', co: c.co, app: c.app, amount: c.amount, dir: c.dir })));
+  tl.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  M.timeline = tl;
+  return M;
+}
+
+/* ================= render ================= */
+const coF = () => $('#co').value;
+const keep = (co) => !coF() || co === coF();
+const keepCard = (id) => !coF() || id === coF() || id === 'hr';
+function render() {
+  const M = build();
+  const anyLive = SOURCES.some(s => ST[s.id].state === 'live');
+  $('#livedot').className = 'dot' + (anyLive ? ' on' : '');
+  const lastT = Math.max(0, ...SOURCES.map(s => ST[s.id].last ? ST[s.id].last.getTime() : 0));
+  $('#livetxt').textContent = anyLive ? 'Live · updated ' + (lastT ? new Date(lastT).toLocaleTimeString('en-AE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'now') : SOURCES.some(s => ST[s.id].state === 'connecting') ? 'Connecting…' : 'Not connected';
+  const tl = M.timeline.filter(r => keep(r.co)), iss = M.issues.filter(r => keep(r.co)), chq = M.cheques.filter(r => keep(r.co));
+  const high = iss.filter(i => i.sev === 'High').length;
+  const next = tl.find(r => r.date >= today());
+  const late = tl.filter(r => r.date < today()).length;
+  const openC = chq.filter(isOpenCheque), in30 = openC.filter(c => c.dir === 'Received' && daysTo(c.date) <= 30), out30 = openC.filter(c => c.dir === 'Issued' && daysTo(c.date) <= 30);
+  const sum = (l) => l.reduce((s, c) => s + c.amount, 0);
+  $('#lead').innerHTML = anyLive
+    ? `<b>${high}</b> high-priority issue${high === 1 ? '' : 's'} need${high === 1 ? 's' : ''} you now.` + (next ? ` Next critical date: <b>${esc(next.item)}</b> ${next.date === today() ? '<b>today</b>' : 'in <b>' + daysTo(next.date) + '</b> day' + (daysTo(next.date) === 1 ? '' : 's')}.` : '') + (late ? ` <b>${late}</b> item${late === 1 ? ' is' : 's are'} past ${late === 1 ? 'its' : 'their'} date.` : '')
+    : 'Connect your apps to see live figures: open <b>Connections</b> and sign in with your usual app login.';
+  $('#kpis').innerHTML = [
+    `<div class="kpi bad"><span class="cap">High-priority issues</span><span class="big">${anyLive ? high : '—'}</span><span class="cap">across your apps</span></div>`,
+    `<div class="kpi warn"><span class="cap">Next critical date</span><span class="big">${next ? (daysTo(next.date) === 0 ? 'Today' : daysTo(next.date) + ' <span class="cap">day' + (daysTo(next.date) === 1 ? '' : 's') + '</span>') : '—'}</span><span class="cap">${next ? esc(next.item) : ''}</span></div>`,
+    `<div class="kpi ok"><span class="cap">Cheques to receive · next 30 days</span><span class="big">${anyLive ? short(sum(in30)) : '—'}</span><span class="cap">${in30.length} cheque${in30.length === 1 ? '' : 's'}</span></div>`,
+    `<div class="kpi bad"><span class="cap">Cheques to pay · next 30 days</span><span class="big">${anyLive ? short(sum(out30)) : '—'}</span><span class="cap">${out30.length} cheque${out30.length === 1 ? '' : 's'}</span></div>`
+  ].join('');
+  // timeline
+  $('#timeline').innerHTML = tl.length ? tl.slice(0, 40).map(r => {
+    const n = daysTo(r.date), sev = n <= 14 ? 'High' : n <= 45 ? 'Medium' : 'Low', d = D(r.date);
+    return `<div class="tli ${sev}"><div class="dbox"><div class="dd">${d.getUTCDate()}</div><div class="mm">${MON[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}</div></div>
+      <div><div class="what">${esc(r.item)}</div><div class="cap">${esc(SRC[r.co].name)} · ${esc(r.kind)} · from ${esc(r.app)}</div></div>
+      <div class="right"><span class="pill ${sev}">${n < 0 ? Math.abs(n) + (n === -1 ? ' day late' : ' days late') : n === 0 ? 'Today' : (n === 1 ? 'tomorrow' : 'in ' + n + ' days')}</span>${r.amount != null ? `<span class="amt ${r.dir === 'Issued' ? 'out' : 'in'}">${r.dir === 'Issued' ? '− ' : '+ '}${aed(r.amount)}</span>` : ''}</div></div>`;
+  }).join('') : `<div class="empty">${anyLive ? 'Nothing coming up in your apps.' : 'Waiting for your apps to connect.'}</div>`;
+  // cheques table
+  const rows = chq.filter(c => isOpenCheque(c) || daysTo(c.date) >= -30).sort((a, b) => a.date < b.date ? -1 : 1);
+  $('#chqtable').innerHTML = rows.length ? rows.map(c => `<tr><td>${fdate(c.date)}</td><td><span class="pill ${c.dir === 'Issued' ? 'High' : 'Good'}">${c.dir}</span></td><td>${esc(c.party)}</td><td>${esc(c.no)}</td><td>${esc(c.bank)}</td><td>${esc(SRC[c.co].name)}</td><td>${esc(c.app)}</td><td class="n ${c.dir === 'Issued' ? 'out' : 'in'}">${fmt(c.amount)}</td><td><span class="pill ${c.status === 'Cleared' ? 'Good' : c.status === 'Bounced' || c.status === 'Due – deposit' ? 'High' : 'Medium'}">${esc(c.status)}</span></td></tr>`).join('')
+    : `<tr><td colspan="9" class="empty">${anyLive ? 'No open post-dated cheques in Storage Manager, Accounts or Books.' : 'Waiting for your apps to connect.'}</td></tr>`;
+  drawChequeChart(openC);
+  // companies
+  $('#permonth').textContent = 'This month: ' + MON[dubaiNow().getUTCMonth()] + ' ' + dubaiNow().getUTCFullYear();
+  $('#companies').innerHTML = SOURCES.filter(s => keepCard(s.id)).map(s => {
+    const k = M.kpi[s.id], st = ST[s.id];
+    const head = `<div class="coname"><span class="badge">${s.ini}</span><span>${esc(s.name)}<div class="cap">${esc(s.apps)}</div></span></div>`;
+    if (!k) return `<div class="card co" style="--cc:${s.color}">${head}<div class="empty">${s.pending ? 'Coming next: this app’s Firebase project will be connected once its GitHub repo is shared.' : st.state === 'connecting' ? 'Connecting…' : st.state === 'error' ? '<span class="err">' + esc(st.msg) + '</span>' : 'Not connected on this browser. Open Connections to sign in.'}</div></div>`;
+    return `<div class="card co" style="--cc:${s.color}">${head}<div class="cap">${esc(k[0].l)}</div><div class="cobig">${esc(k[0].v)}</div>${k.slice(1).map(x => `<div class="met"><span>${esc(x.l)}</span><b>${esc(x.v)}</b></div>`).join('')}</div>`;
+  }).join('');
+  drawRevChart(M.months);
+  // issues
+  $('#issues').innerHTML = iss.length ? iss.slice(0, 15).map(i => `<div class="ai ${i.sev}"><div><span class="pill ${i.sev}">${i.sev}</span></div><div><div class="cap">${esc(SRC[i.co].name)} · ${esc(i.area)}</div><div><b>${esc(i.issue)}</b></div><div class="act">→ ${esc(i.act)}</div></div></div>`).join('')
+    : `<div class="empty">${anyLive ? 'Nothing needs your attention right now.' : 'Waiting for your apps to connect.'}</div>`;
+  renderSources();
+}
+
+function svgEl(tag, attrs, parent) { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function tipper(box) { let t = box.querySelector('.tip'); if (!t) { t = document.createElement('div'); t.className = 'tip'; box.appendChild(t); } return (ev, text) => { if (!text) { t.style.display = 'none'; return; } const r = box.getBoundingClientRect(); t.textContent = text; t.style.display = 'block'; t.style.left = Math.max(0, Math.min(ev.clientX - r.left + 10, r.width - t.offsetWidth - 4)) + 'px'; t.style.top = Math.max(0, ev.clientY - r.top - 38) + 'px'; }; }
+function drawChequeChart(open) {
+  const box = $('#chqchart'); box.innerHTML = ''; const W = box.clientWidth || 340, H = 240, m = { t: 14, r: 10, b: 28, l: 54 };
+  const t0 = D(today()).getTime();
+  const wk = Array.from({ length: 12 }, (_, i) => ({ start: iso(new Date(t0 + i * 7 * 864e5)), rec: 0, iss: 0 }));
+  open.forEach(c => { const i = Math.max(0, Math.floor((D(c.date).getTime() - t0) / (7 * 864e5))); if (i < 12) { if (c.dir === 'Issued') wk[i].iss += c.amount; else wk[i].rec += c.amount; } });
+  const mx = Math.max(0, ...wk.map(w => Math.max(w.rec, w.iss))) || 1000;
+  const nice = Math.pow(10, Math.floor(Math.log10(mx))); const top = Math.ceil(mx / nice) * nice;
+  const svg = svgEl('svg', { width: W, height: H, role: 'img', 'aria-label': 'Open cheques per week for the next 12 weeks: received above the line, issued below' }, box);
+  const y = (v) => m.t + (H - m.t - m.b) / 2 * (1 - v / top), bw = (W - m.l - m.r) / 12;
+  [-top, -top / 2, 0, top / 2, top].forEach(v => { svgEl('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)' }, svg); const tx = svgEl('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg); tx.textContent = Math.abs(v) >= 1000 ? Math.round(Math.abs(v) / 1000) + 'K' : Math.abs(v); });
+  const tip = tipper(box);
+  wk.forEach((w, i) => {
+    const x = m.l + i * bw + bw * 0.15, w2 = bw * 0.7;
+    if (w.rec) svgEl('rect', { x, width: w2, y: y(w.rec), height: y(0) - y(w.rec), rx: 2, fill: 'var(--ok)' }, svg);
+    if (w.iss) svgEl('rect', { x, width: w2, y: y(0), height: y(-w.iss) - y(0), rx: 2, fill: 'var(--bad)' }, svg);
+    if (i % (W < 500 ? 3 : 2) === 0) { const tx = svgEl('text', { x: x + w2 / 2, y: H - 8, 'text-anchor': 'middle' }, svg); const d = D(w.start); tx.textContent = d.getUTCDate() + ' ' + MON[d.getUTCMonth()]; }
+    const hit = svgEl('rect', { x: m.l + i * bw, width: bw, y: m.t, height: H - m.t - m.b, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', ev => tip(ev, `Week of ${fdate(w.start)}: in ${aed(w.rec)} · out ${aed(w.iss)}`));
+    hit.addEventListener('pointerleave', ev => tip(ev, ''));
+  });
+  if (!open.length) { const tx = svgEl('text', { x: (W + m.l) / 2, y: y(0) - 10, 'text-anchor': 'middle' }, svg); tx.textContent = 'No open cheques'; }
+}
+function drawRevChart(months) {
+  const box = $('#revchart'); box.innerHTML = ''; const W = box.clientWidth || 340, H = 240, m = { t: 16, r: 10, b: 28, l: 58 };
+  const d0 = dubaiNow(); const keys = []; for (let i = 5; i >= 0; i--) { const d = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - i, 1)); keys.push(iso(d).slice(0, 7)); }
+  const series = ['wh', 'gt', 'pos'].filter(id => months[id] && keep(id));
+  $('#revlegend').innerHTML = series.map(id => `<span><i class="sw" style="background:${SRC[id].color}"></i>${esc(SRC[id].name)}</span>`).join('');
+  const mx = Math.max(0, ...series.flatMap(id => keys.map(k => months[id][k] || 0))) || 1000;
+  const nice = Math.pow(10, Math.floor(Math.log10(mx))); const top = Math.ceil(mx / nice) * nice;
+  const svg = svgEl('svg', { width: W, height: H, role: 'img', 'aria-label': 'Sales and invoicing per month for the last six months, per company' }, box);
+  const y = (v) => m.t + (H - m.t - m.b) * (1 - v / top), gw = (W - m.l - m.r) / 6;
+  [0, top / 4, top / 2, top * 3 / 4, top].forEach(v => { svgEl('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)' }, svg); const tx = svgEl('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg); tx.textContent = v >= 1000 ? Math.round(v / 1000) + 'K' : v; });
+  const tip = tipper(box);
+  keys.forEach((k, i) => {
+    const bw = gw * 0.7 / Math.max(1, series.length);
+    series.forEach((id, j) => { const v = months[id][k] || 0; if (v) svgEl('rect', { x: m.l + i * gw + gw * 0.15 + j * bw, width: bw - 2, y: y(v), height: y(0) - y(v), rx: 3, fill: SRC[id].color }, svg); });
+    const tx = svgEl('text', { x: m.l + i * gw + gw / 2, y: H - 8, 'text-anchor': 'middle' }, svg); tx.textContent = MON[num(k.slice(5)) - 1] + ' ' + k.slice(2, 4);
+    const hit = svgEl('rect', { x: m.l + i * gw, width: gw, y: m.t, height: H - m.t - m.b, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', ev => tip(ev, MON[num(k.slice(5)) - 1] + ' ' + k.slice(0, 4) + ': ' + series.map(id => SRC[id].name.replace('CityCube ', '') + ' ' + aed(months[id][k] || 0)).join(' · ')));
+    hit.addEventListener('pointerleave', ev => tip(ev, ''));
+  });
+  if (!series.length) { const tx = svgEl('text', { x: (W + m.l) / 2, y: H / 2, 'text-anchor': 'middle' }, svg); tx.textContent = 'Connect your apps to see sales'; }
+}
+
+/* ================= connections panel ================= */
+function renderSources() {
+  const el = $('#srclist'); if ($('#sources').hidden) return;
+  if (el.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return; // don't wipe what is being typed
+  el.innerHTML = SOURCES.map(s => {
+    const st = ST[s.id];
+    const pill = s.pending ? '<span class="pill Low">Coming next</span>' : st.state === 'live' ? '<span class="pill Good">Live</span>' : st.state === 'connecting' ? '<span class="pill Medium">Connecting</span>' : st.state === 'error' ? '<span class="pill High">Error</span>' : '<span class="pill High">Not connected</span>';
+    let body = '';
+    if (s.pending) body = `<div class="cap">Waiting for the GitHub repo of the ${esc(s.apps)} app so its data can be mapped.</div>`;
+    else if (st.state === 'live') body = `<div class="cap">Signed in as ${esc(st.email)}${Object.keys(st.errors).length ? ' · <span class="err">can’t read: ' + esc(Object.keys(st.errors).join(', ')) + '</span>' : ''}</div>`;
+    else if (st.state === 'setup') body = `<div class="cap">${esc(s.note || '')} Open Storage Manager once on this browser and sign in there, or paste the Firebase config here:</div><textarea id="cfg_${s.id}" placeholder="apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;…&quot;, appId: &quot;…&quot;"></textarea><div style="margin-top:6px"><button class="sm" data-cfg="${s.id}">Save config</button></div>`;
+    else if (st.state === 'signedout' || st.state === 'error') body = (s.note && s.cfg ? `<div class="cap">${esc(s.note)}</div>` : '') + `<form class="login" data-login="${s.id}"><label>${s.loginDomain ? 'Username or email' : 'Email'}<input type="${s.loginDomain ? 'text' : 'email'}" name="e" autocomplete="username" required></label><label>Password<input type="password" name="p" autocomplete="current-password" required></label><button class="primary" type="submit">Sign in</button><span class="cap err" id="lmsg_${s.id}">${esc(st.msg || '')}</span></form>`;
+    const act = st.state === 'live' ? `<button class="sm" data-out="${s.id}">Sign out</button>` : '';
+    return `<div class="src"><span class="badge" style="background:${s.color}">${s.ini}</span><div><b>${esc(s.name)}</b> <span class="cap">${esc(s.apps)}</span> ${pill}${body}</div><div>${act}</div></div>`;
+  }).join('');
+}
+document.addEventListener('submit', async (ev) => {
+  const f = ev.target.closest('[data-login]'); if (!f) return; ev.preventDefault();
+  const id = f.dataset.login, e = f.e.value.trim(), p = f.p.value;
+  const msg = await signIn(id, e, p);
+  // try the same login on the other signed-out apps too
+  if (!msg && e.includes('@')) for (const s of SOURCES) if (s.id !== id && ST[s.id].state === 'signedout' && !s.loginDomain) await signIn(s.id, e, p);
+  ST[id].msg = msg; const m = document.getElementById('lmsg_' + id); if (m) m.textContent = msg; if (!msg) { document.activeElement && document.activeElement.blur(); scheduleRender(); }
+});
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.id === 'btnSources') { $('#sources').hidden = !$('#sources').hidden; renderSources(); return; }
+  if (b.dataset.out) { APPS[b.dataset.out] && APPS[b.dataset.out].auth().signOut(); return; }
+  if (b.dataset.cfg) { const id = b.dataset.cfg, c = parseCfg(document.getElementById('cfg_' + id).value); if (!c) { alertLine(id, 'That doesn’t look like a Firebase config (it needs apiKey and projectId).'); return; } lsSet(LS_CFG + id, c); b.blur(); startSource(SRC[id]); }
+});
+function alertLine(id, t) { const ta = document.getElementById('cfg_' + id); if (ta) { ta.style.borderColor = 'var(--bad)'; ta.title = t; ta.placeholder = t; } }
+$('#co').addEventListener('change', render);
+let rw = 0; window.addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(render, 150); });
+setInterval(render, 60 * 1000); // keeps “days left” right past midnight
+
+/* ================= start ================= */
+render();
+SOURCES.filter(s => !s.pending).forEach(s => startSource(s));
+if (SOURCES.every(s => s.pending || !cfgFor(s))) $('#sources').hidden = false;
+setTimeout(() => { if (SOURCES.some(s => ['setup', 'signedout'].includes(ST[s.id].state))) { $('#sources').hidden = false; renderSources(); } }, 2500);
+</script>
+</body>
+</html>
