@@ -148,7 +148,13 @@ table.li td.out{text-align:right;padding-right:6px;font-weight:700;font-variant-
   .grid[style*="grid-template-columns"]{grid-template-columns:1fr!important}
   .tw{max-height:none}
 }
-#side .hex{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='90' viewBox='0 0 52 90'%3E%3Cg fill='none' stroke='%23dfe5ee' stroke-width='1'%3E%3Cpath d='M26 0l26 15v30L26 60 0 45V15z'/%3E%3Cpath d='M26 30l26-15M26 30L0 15M26 30v30'/%3E%3C/g%3E%3C/svg%3E");background-size:40px auto}</style></head><body>
+#side .hex{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='90' viewBox='0 0 52 90'%3E%3Cg fill='none' stroke='%23dfe5ee' stroke-width='1'%3E%3Cpath d='M26 0l26 15v30L26 60 0 45V15z'/%3E%3Cpath d='M26 30l26-15M26 30L0 15M26 30v30'/%3E%3C/g%3E%3C/svg%3E");background-size:40px auto}.ap{position:relative;width:100%}.apin{width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:#fff;font-size:13px;font-weight:500}
+table.li .apin{border-radius:7px;padding:6px 7px;font-size:12.5px}.apin:focus{outline:2px solid rgba(60,179,209,.35);border-color:var(--cyan)}.apin:disabled{background:#f6f8fb;color:var(--ink-2)}
+.apbal{font-size:11px;color:#8a96a8;margin-top:2px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.apbal:empty{display:none}
+.apdd{position:fixed;z-index:60;max-height:300px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(12,35,71,.18);padding:4px 0;font-size:13px}
+.apg{padding:7px 12px 3px;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--cyan-3)}
+.apo{display:flex;justify-content:space-between;gap:14px;padding:6px 12px;cursor:pointer}.apo.on,.apo:hover{background:var(--cyan-2)}.apb{color:#8a96a8;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+</style></head><body>
 <div id="app"><aside id="side"><div class="brand"><img alt="CityCube Warehousing logo"><div><b>CityCube Warehousing</b><span>Accounts · UAE</span></div></div><nav id="nav"></nav><div class="hex"></div></aside>
 <main><header id="top"><button class="btn ghost menu-btn" id="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><h1>Loading…</h1><span class="sp"></span><div id="sync"><i></i>Connecting…</div></header><section id="view"></section></main></div>
 <div id="modal"></div><div id="dlg"></div><div id="toast"></div>
@@ -1897,25 +1903,91 @@ VIEWS.banking = {
   render(sub) {
     const T = today(); const b = balances(null, T); const accs = bankAccs();
     const sel = sub || UI.bankAcc || (accs[1] || accs[0]).code; UI.bankAcc = sel;
-    const R = (S.meta.recon || {}).accs || {}; const rec = R[sel] || { cleared: {} };
-    const P = postings().filter(p => p.a === sel); const seen = {};
-    const txs = P.map(p => { const k0 = p.src + '|' + p.id + '|' + p.d; seen[k0] = (seen[k0] || 0) + 1; return { ...p, key: k0 + '|' + seen[k0] }; });
-    let run = 0; txs.forEach(t => { run = r2(run + t.v); t.run = run; });
-    const clearedBal = r2(txs.filter(t => rec.cleared[t.key]).reduce((s, t) => s + t.v, 0));
-    const show = txs.slice().reverse().filter(t => match('banking', t.ref, t.memo, t.v));
-    return `<div class="grid g4" style="margin-bottom:14px">${accs.map(a => `<a class="card kpi" style="text-decoration:none;color:inherit;${a.code === sel ? 'outline:2px solid var(--cyan)' : ''}" href="#banking-${a.code}"><div class="l">${esc(a.name)}</div><div class="v"><small>AED</small>${fmt(b[a.code] || 0)}</div><div class="s">${a.code}</div></a>`).join('')}</div>
-    <div class="card"><div class="hd"><h3>${esc(ACC(sel).name)} — register & reconciliation</h3><span class="grow"></span>${searchBox('banking', 'Search…')}<button class="btn" onclick="transferForm()">Transfer</button><button class="btn" onclick="moneyForm(null,'in')">Money in</button><button class="btn acc" onclick="moneyForm(null,'out')">Money out</button></div>
-    <div class="bd row" style="background:#fafbfd;border-bottom:1px solid var(--line-2)"><label class="f">Statement date<input class="inp" type="date" id="rdate" value="${rec.date || T}"></label><label class="f">Statement closing balance<input class="inp num" type="number" step="any" id="rbal" value="${rec.bal ?? ''}"></label>
-      <div class="kv" style="margin-left:10px"><span>Book balance</span><b>${fmt(b[sel] || 0)}</b><span>Cleared balance</span><b>${fmt(clearedBal)}</b><span>Difference</span><b style="color:${Math.abs(num(rec.bal) - clearedBal) < .005 ? 'var(--good)' : 'var(--bad)'}">${rec.bal === undefined || rec.bal === '' ? '—' : fmt(num(rec.bal) - clearedBal)}</b></div><span class="grow"></span><button class="btn" id="rexp">Export CSV</button></div>
-    ${show.length ? `<div class="tw"><table class="t"><thead><tr><th style="width:40px">✓</th><th>Date</th><th>Reference</th><th>Description</th><th class="n">Money in</th><th class="n">Money out</th><th class="n">Balance</th></tr></thead><tbody>${show.map(t => `<tr><td><input type="checkbox" data-key="${esc(t.key)}" ${rec.cleared[t.key] ? 'checked' : ''}></td><td>${fdate(t.d)}</td><td>${esc(t.ref)}</td><td>${esc(t.memo || '')}</td><td class="n">${t.v > 0 ? fmt(t.v) : ''}</td><td class="n">${t.v < 0 ? fmt(-t.v) : ''}</td><td class="n">${fmt(t.run)}</td></tr>`).join('')}</tbody></table></div>` : emptyState('No transactions', 'Receipts, payments, vouchers and transfers posted to this account appear here.')}</div>`;
+    const rec = recState(sel), brs = brsList(sel), last = brs[0];
+    const sd = rec.date || T, sb = rec.bal;
+    const txs = bankTxs(sel); const R = brsCalc(sel, sd, sb);
+    const f = UI.bankF || 'open';
+    const show = txs.slice().reverse().filter(t => (f === 'all' || (f === 'open' ? !rec.recd[t.key] : !!rec.recd[t.key])) && match('banking', t.ref, t.memo, t.v));
+    const brsName = id => { const x = S.meta[id]; return x ? fdate(x.date) : 'saved'; };
+    return `<div class="grid g4" style="margin-bottom:14px">${accs.map(a => `<a class="card kpi" style="text-decoration:none;color:inherit;${a.code === sel ? 'outline:2px solid var(--cyan)' : ''}" href="#banking-${a.code}"><div class="l">${esc(a.name)}</div><div class="v"><small>AED</small>${fmt(b[a.code] || 0)}</div><div class="s">${a.code}${brsList(a.code)[0] ? ' · reconciled to ' + fdate(brsList(a.code)[0].date) : ''}</div></a>`).join('')}</div>
+    <div class="card"><div class="hd"><h3>${esc(ACC(sel).name)} — bank reconciliation</h3><span class="grow"></span>${searchBox('banking', 'Search…')}<button class="btn" onclick="transferForm()">Transfer</button><button class="btn" onclick="moneyForm(null,'in')">Money in</button><button class="btn acc" onclick="moneyForm(null,'out')">Money out</button></div>
+    <div class="bd" style="background:#fafbfd;border-bottom:1px solid var(--line-2)">
+      <div class="row" style="align-items:flex-start;gap:22px">
+        <div class="grid" style="gap:10px;min-width:230px">
+          <div class="small muted">${last ? `Last reconciled to <b>${fdate(last.date)}</b> · bank balance AED ${fmt(last.stmtBal)}` : 'Not reconciled yet'}</div>
+          <label class="f">Bank statement date<input class="inp" type="date" id="rdate" value="${sd}"></label>
+          <label class="f">Closing balance per bank statement (AED)<input class="inp num" type="number" step="any" id="rbal" value="${sb ?? ''}" placeholder="from the statement"></label>
+          <button class="btn sm" id="rtick" type="button">Tick all up to statement date</button>
+        </div>
+        <table class="t" style="max-width:560px;flex:1"><tbody>
+          <tr><td>Balance as per books at ${fdate(sd)}</td><td class="n b">${fmt(R.book)}</td></tr>
+          <tr><td class="ind">Add: payments not yet presented (${R.unOut.length})</td><td class="n">${fmt(R.outAmt)}</td></tr>
+          <tr><td class="ind">Less: deposits not yet credited (${R.unIn.length})</td><td class="n">(${fmt(R.inAmt)})</td></tr>
+          <tr class="sub"><td>Adjusted balance – should agree with the bank statement</td><td class="n">${fmt(R.adj)}</td></tr>
+          <tr><td>Balance as per bank statement</td><td class="n">${sb === undefined || sb === '' ? '—' : fmt(num(sb))}</td></tr>
+          <tr class="tot"><td>Difference</td><td class="n" style="color:${R.diff === null ? 'inherit' : Math.abs(R.diff) < .005 ? 'var(--good)' : 'var(--bad)'}">${R.diff === null ? '—' : Math.abs(R.diff) < .005 ? '0.00 ✓ reconciled' : fmt(R.diff)}</td></tr>
+        </tbody></table>
+        <div class="grid" style="gap:8px;align-content:start"><button class="btn pri" id="rsave" type="button">Save reconciliation</button><button class="btn" id="rpdf" type="button">${ico('pdf')}Statement PDF</button><button class="btn" id="rexp" type="button">Export CSV</button></div>
+      </div></div>
+    <div class="tabs" style="margin:0;padding:0 12px">${[['open', 'To reconcile'], ['done', 'Reconciled'], ['all', 'All']].map(([k, l]) => `<a class="${f === k ? 'on' : ''}" data-bf="${k}">${l}</a>`).join('')}</div>
+    ${show.length ? `<div class="tw"><table class="t"><thead><tr><th style="width:40px">✓</th><th>Date</th><th>Reference</th><th>Description</th><th class="n">Money in</th><th class="n">Money out</th><th class="n">Book balance</th><th>Status</th></tr></thead><tbody>${show.map(t => { const rd = rec.recd[t.key]; return `<tr style="${t.d > sd && !rd ? 'opacity:.55' : ''}"><td><input type="checkbox" data-key="${esc(t.key)}" ${rd || rec.cleared[t.key] ? 'checked' : ''} ${rd ? 'disabled title="Locked by a saved reconciliation"' : ''}></td><td>${fdate(t.d)}</td><td>${esc(t.ref)}</td><td>${esc(t.memo || '')}</td><td class="n">${t.v > 0 ? fmt(t.v) : ''}</td><td class="n">${t.v < 0 ? fmt(-t.v) : ''}</td><td class="n">${fmt(t.run)}</td><td class="small">${rd ? `<span class="muted">✓ reconciled ${esc(brsName(rd))}</span>` : rec.cleared[t.key] ? '<span class="pill info">ticked</span>' : t.d > sd ? '<span class="muted">after statement date</span>' : '<span class="pill warn">outstanding</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : emptyState(f === 'open' ? 'Nothing left to reconcile' : 'No transactions', f === 'open' ? 'Every transaction is matched to a saved reconciliation.' : 'Receipts, payments, vouchers and transfers posted to this account appear here.')}</div>
+    <div class="card" style="margin-top:14px"><div class="hd"><h3>Saved reconciliations</h3></div>${brs.length ? `<table class="t"><thead><tr><th>Statement date</th><th class="n">Bank balance</th><th class="n">Book balance</th><th class="n">Outstanding items</th><th class="n">Difference</th><th>Saved</th><th></th></tr></thead><tbody>${brs.map((x, i) => `<tr><td><b>${fdate(x.date)}</b></td><td class="n">${fmt(x.stmtBal)}</td><td class="n">${fmt(x.book)}</td><td class="n">${x.unIn.length + x.unOut.length}</td><td class="n" style="color:${Math.abs(x.diff) < .005 ? 'var(--good)' : 'var(--bad)'}">${Math.abs(x.diff) < .005 ? '0.00 ✓' : fmt(x.diff)}</td><td class="small muted">${new Date(x.savedAt).toLocaleString('en-GB')}${x.by ? ' · ' + esc(String(x.by).split('@')[0]) : ''}</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" data-bpdf="${x.id}">PDF</button>${i === 0 ? ` <button class="btn sm dng" data-bundo="${x.id}">Undo</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="bd muted small">When the difference is zero, click <b>Save reconciliation</b>. The matched items are locked and a bank reconciliation statement is kept here for audit.</div>'}</div>`;
   },
   mount(el) {
-    const sel = UI.bankAcc; const save = async patch => { const R = clone(S.meta.recon || { id: 'recon', accs: {} }); R.id = 'recon'; R.accs = R.accs || {}; const r = R.accs[sel] = R.accs[sel] || { cleared: {} }; patch(r); await Store.save('meta', R); };
-    el.addEventListener('change', e => { const k = e.target.dataset.key; if (k !== undefined) save(r => { if (e.target.checked) r.cleared[k] = true; else delete r.cleared[k]; }); });
-    $('#rdate', el).onchange = e => save(r => r.date = e.target.value); $('#rbal', el).onchange = e => save(r => r.bal = e.target.value === '' ? '' : num(e.target.value));
-    $('#rexp', el).onclick = () => { const P = postings().filter(p => p.a === sel); let run = 0; downloadCSV(`bank_${sel}.csv`, ['Date', 'Reference', 'Description', 'In', 'Out', 'Balance'], P.map(p => { run = r2(run + p.v); return [p.d, p.ref, p.memo, p.v > 0 ? p.v : '', p.v < 0 ? -p.v : '', run]; })); };
+    const sel = UI.bankAcc;
+    el.addEventListener('change', e => { const k = e.target.dataset.key; if (k !== undefined) recSave(sel, r => { if (e.target.checked) r.cleared[k] = true; else delete r.cleared[k]; }); });
+    $$('[data-bf]', el).forEach(a => a.onclick = () => { UI.bankF = a.dataset.bf; render(); });
+    $('#rdate', el).onchange = e => recSave(sel, r => r.date = e.target.value);
+    $('#rbal', el).onchange = e => recSave(sel, r => r.bal = e.target.value === '' ? '' : num(e.target.value));
+    $('#rtick', el).onclick = () => { const r0 = recState(sel), sd = r0.date || today(); recSave(sel, r => bankTxs(sel).forEach(t => { if (t.d <= sd && !r.recd[t.key]) r.cleared[t.key] = true; })); };
+    $('#rexp', el).onclick = () => { const r0 = recState(sel); downloadCSV(`bank_${sel}.csv`, ['Date', 'Reference', 'Description', 'In', 'Out', 'Balance', 'Status'], bankTxs(sel).map(t => [t.d, t.ref, t.memo, t.v > 0 ? t.v : '', t.v < 0 ? -t.v : '', t.run, r0.recd[t.key] ? 'Reconciled' : r0.cleared[t.key] ? 'Ticked' : 'Outstanding'])); };
+    $('#rpdf', el).onclick = () => { const r0 = recState(sel); const R = brsCalc(sel, r0.date || today(), r0.bal); downloadPDF(brsModel({ acc: sel, date: r0.date || today(), stmtBal: num(r0.bal), ...R, draft: true }), `BRS_${sel}_${r0.date || today()}_draft.pdf`); };
+    $('#rsave', el).onclick = async () => {
+      const r0 = recState(sel), sd = r0.date;
+      if (!sd || r0.bal === undefined || r0.bal === '') return toast('Enter the bank statement date and closing balance first', 1);
+      const last = brsList(sel)[0]; if (last && sd <= last.date) return toast('Already reconciled up to ' + fdate(last.date) + ' — choose a later statement date or undo the last one', 1);
+      const R = brsCalc(sel, sd, r0.bal);
+      const late = bankTxs(sel).filter(t => r0.cleared[t.key] && t.d > sd).length;
+      if (Math.abs(R.diff) > .005 && !(await confirmDlg('Difference of AED ' + fmt(R.diff), 'The books do not agree with the bank statement yet. Usually a bank charge, interest or a transfer is still to be entered (Money in / Money out), or an item is ticked wrongly. Save anyway with the difference shown?', 'Save with difference', 1))) return;
+      const id = `brs_${sel}_${sd}`;
+      const doc = { id, kind: 'brs', acc: sel, date: sd, stmtBal: num(r0.bal), book: R.book, adj: R.adj, diff: R.diff, inAmt: R.inAmt, outAmt: R.outAmt, unIn: R.unIn.map(t => ({ d: t.d, ref: t.ref, memo: t.memo, v: t.v })), unOut: R.unOut.map(t => ({ d: t.d, ref: t.ref, memo: t.memo, v: t.v })), keys: R.cleared.map(t => t.key), savedAt: new Date().toISOString(), by: UID || '' };
+      await Store.save('meta', doc);
+      await recSave(sel, r => { R.cleared.forEach(t => { r.recd[t.key] = id; delete r.cleared[t.key]; }); });
+      toast(`Reconciliation to ${fdate(sd)} saved${late ? ` · ${late} ticked item(s) dated after the statement stay open` : ''}`);
+    };
+    $$('[data-bpdf]', el).forEach(b => b.onclick = () => { const x = S.meta[b.dataset.bpdf]; downloadPDF(brsModel(x), `BRS_${x.acc}_${x.date}.pdf`); });
+    $$('[data-bundo]', el).forEach(b => b.onclick = async () => {
+      const x = S.meta[b.dataset.bundo]; if (!(await confirmDlg('Undo reconciliation to ' + fdate(x.date) + '?', 'Its items are unlocked and stay ticked so you can correct and save again.', 'Undo', 1))) return;
+      await recSave(sel, r => Object.keys(r.recd).forEach(k => { if (r.recd[k] === x.id) { delete r.recd[k]; r.cleared[k] = true; } }));
+      await Store.remove('meta', x.id); toast('Reconciliation undone');
+    });
   }
 };
+function recState(code) { const a = ((S.meta.recon || {}).accs || {})[code] || {}; return { cleared: {}, recd: {}, ...clone(a) }; }
+async function recSave(code, patch) { const R = clone(S.meta.recon || { id: 'recon', accs: {} }); R.id = 'recon'; R.accs = R.accs || {}; const r = R.accs[code] = { cleared: {}, recd: {}, ...(R.accs[code] || {}) }; patch(r); await Store.save('meta', R); }
+const brsList = code => Object.values(S.meta).filter(x => x && x.kind === 'brs' && x.acc === code).sort((a, b) => b.date.localeCompare(a.date));
+function bankTxs(code) { const seen = {}; let run = 0; return postings().filter(p => p.a === code).map(p => { const k0 = p.src + '|' + p.id + '|' + p.d; seen[k0] = (seen[k0] || 0) + 1; run = r2(run + p.v); return { ...p, key: k0 + '|' + seen[k0], run }; }); }
+function brsCalc(code, sd, sb) {
+  const rec = recState(code), txs = bankTxs(code).filter(t => t.d <= sd);
+  const isC = t => rec.cleared[t.key] || rec.recd[t.key];
+  const unIn = txs.filter(t => t.v > 0 && !isC(t)), unOut = txs.filter(t => t.v < 0 && !isC(t));
+  const book = r2(txs.reduce((s, t) => s + t.v, 0)), inAmt = r2(unIn.reduce((s, t) => s + t.v, 0)), outAmt = r2(-unOut.reduce((s, t) => s + t.v, 0));
+  const adj = r2(book - inAmt + outAmt);
+  return { book, inAmt, outAmt, adj, unIn, unOut, cleared: txs.filter(t => rec.cleared[t.key]), diff: sb === undefined || sb === '' || sb === null ? null : r2(num(sb) - adj) };
+}
+function brsModel(x) {
+  const C = company(), a = ACC(x.acc);
+  const rows = [['Balance as per books', fmt(x.book)], { c: ['Add: payments issued but not yet presented', fmt(x.outAmt)], ind: 1 }, { c: ['Less: deposits not yet credited by the bank', '(' + fmt(x.inAmt) + ')'], ind: 1 }, { c: ['Adjusted balance', fmt(x.adj)], b: 1, fill: '#eef2f6' }, ['Balance as per bank statement', fmt(x.stmtBal)], { c: ['Difference', Math.abs(x.diff || 0) < .005 ? '0.00' : fmt(x.diff)], b: 1, fill: Math.abs(x.diff || 0) < .005 ? '#e5f5ec' : '#fdecea' }];
+  const lst = (L, cap) => ({ caption: `${cap} (${L.length})`, cols: [{ h: 'Date', w: 15 }, { h: 'Reference', w: 22 }, { h: 'Description', w: 45 }, { h: 'Amount (AED)', w: 18, a: 'r' }], rows: L.length ? L.map(t => [fdate(t.d), t.ref, t.memo || '', fmt(Math.abs(t.v))]) : [['', '', 'None', '']] });
+  return {
+    title: 'BANK RECONCILIATION STATEMENT' + (x.draft ? ' (DRAFT)' : ''), subtitle: C.name, subtitle2: `${a.code} · ${a.name}${C.iban ? '   •   IBAN ' + C.iban : ''}`,
+    meta: [['Statement date', fdate(x.date)], ['Bank statement balance', 'AED ' + fmt(x.stmtBal)], ['Book balance', 'AED ' + fmt(x.book)], ...(x.savedAt ? [['Saved', new Date(x.savedAt).toLocaleString('en-GB') + (x.by ? ' · ' + String(x.by).split('@')[0] : '')]] : [])],
+    tables: [{ cols: [{ h: 'Reconciliation', w: 75 }, { h: 'AED', w: 25, a: 'r' }], rows, plain: 1 }, lst(x.unOut, 'Payments not yet presented'), lst(x.unIn, 'Deposits not yet credited')],
+    boxes: [{ title: 'Review', fields: ['Prepared by', 'Reviewed by', 'Signature', 'Date'] }],
+    cg: 'This bank reconciliation statement is computer-generated from the books of account. Outstanding items should clear in the following statement; investigate any item outstanding for more than 30 days.', docRef: 'BRS ' + a.code + ' ' + x.date
+  };
+}
+
 async function transferForm() {
   const v = await promptDlg('Transfer between bank / cash accounts', fDate('Date', 'date', today()) + fAcc('From', 'from', '1020', a => a.group === 'cash') + fAcc('To', 'to', '1010', a => a.group === 'cash') + fNum('Amount (AED)', 'amount', '') + fText('Memo', 'memo', 'Cash withdrawal for petty cash'), 'Post transfer');
   if (!v) return; if (v.from === v.to || !(num(v.amount) > 0)) return toast('Choose two different accounts and an amount', 1); if (!lockOK(v.date)) return;
@@ -2329,6 +2401,60 @@ function servicesForm() {
     }
   });
 }
+
+/* ================= Searchable account picker with ledger balances =================
+   Every account <select> (optgroups Assets / Liabilities / Equity / Income / Expenses) is upgraded in place:
+   type a code or any words of the name, see each account's balance in grey, choose with mouse or ↑ ↓ Enter.
+   The original select stays in the form (hidden) and keeps working. */
+const AP_GROUPS = ['Assets', 'Liabilities', 'Equity', 'Income', 'Expenses'];
+let _apBal = { v: -1 };
+function apBalances() {
+  if (_apBal.v === VER && _apBal.t === today()) return _apBal;
+  const T = today(), fy = fyRange(T); _apBal = { v: VER, t: T, all: balances(null, T), fy: balances(fy.from, T), fyl: fy.label }; return _apBal;
+}
+function accBalText(code, short) {
+  if (!code) return ''; const a = ACC(code), B = apBalances(), pl = a.type === 'income' || a.type === 'expense';
+  const v = r2((pl ? B.fy : B.all)[code] || 0); const s = `${fmt(Math.abs(v))} ${v >= 0 ? 'Dr' : 'Cr'}`;
+  return short ? s : (pl ? `${B.fyl} to date: AED ` : 'Balance: AED ') + s;
+}
+const isAccSelect = s => s.tagName === 'SELECT' && !s._ap && s.querySelector('optgroup') && AP_GROUPS.includes(s.querySelector('optgroup').label);
+function enhanceAccSelect(sel) {
+  sel._ap = 1;
+  const w = document.createElement('div'); w.className = 'ap';
+  w.innerHTML = `<input class="apin" type="text" autocomplete="off" spellcheck="false" placeholder="Type code or name…"><div class="apbal"></div>`;
+  sel.style.display = 'none'; sel.after(w);
+  const inp = w.querySelector('.apin'), bl = w.querySelector('.apbal'); let dd = null, hi = 0, items = [];
+  const show = () => { const o = sel.selectedOptions[0]; inp.value = o && o.value ? o.textContent : ''; bl.textContent = sel.value ? accBalText(sel.value) : ''; inp.disabled = sel.disabled; };
+  const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  Object.defineProperty(sel, 'value', { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); show(); } });
+  const close = () => { if (dd) { dd.remove(); dd = null; } };
+  const pick = v => { d.set.call(sel, v); show(); close(); sel.dispatchEvent(new Event('change', { bubbles: true })); };
+  const open = q => {
+    const B = apBalances(); const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    items = [...sel.options].filter(o => !o.disabled).map(o => ({ v: o.value, t: o.textContent, g: o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label : '' }))
+      .filter(o => !words.length || words.every(w => (o.t + ' ' + o.g).toLowerCase().includes(w)));
+    if (!dd) { dd = document.createElement('div'); dd.className = 'apdd'; document.body.appendChild(dd); dd.addEventListener('mousedown', e => { e.preventDefault(); const r = e.target.closest('[data-i]'); if (r) pick(items[+r.dataset.i].v); }); }
+    const rc = inp.getBoundingClientRect(), below = window.innerHeight - rc.bottom;
+    dd.style.left = Math.min(rc.left, window.innerWidth - 380) + 'px'; dd.style.width = Math.max(rc.width, 360) + 'px';
+    if (below < 260 && rc.top > below) { dd.style.top = ''; dd.style.bottom = (window.innerHeight - rc.top + 2) + 'px'; } else { dd.style.bottom = ''; dd.style.top = (rc.bottom + 2) + 'px'; }
+    hi = Math.max(0, items.findIndex(o => o.v === sel.value)); if (words.length) hi = 0;
+    let g0 = null;
+    dd.innerHTML = items.length ? items.map((o, i) => { const head = o.g && o.g !== g0 ? `<div class="apg">${esc(o.g)}</div>` : ''; g0 = o.g; return head + `<div class="apo${i === hi ? ' on' : ''}" data-i="${i}"><span>${esc(o.t)}</span>${o.v ? `<span class="apb">${accBalText(o.v, 1)}</span>` : ''}</div>`; }).join('') : '<div class="apg" style="text-transform:none">No account matches “' + esc(q) + '”</div>';
+    const on = dd.querySelector('.apo.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  };
+  const move = k => { if (!dd || !items.length) return; hi = (hi + k + items.length) % items.length; $$('.apo', dd).forEach((r, i) => r.classList.toggle('on', i === hi)); const on = dd.querySelector('.apo.on'); if (on) on.scrollIntoView({ block: 'nearest' }); };
+  inp.addEventListener('focus', () => { inp.select(); open(''); });
+  inp.addEventListener('input', () => open(inp.value));
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); dd ? move(1) : open(''); } else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Enter') { if (dd && items[hi]) { e.preventDefault(); pick(items[hi].v); } } else if (e.key === 'Escape') { if (dd) { e.stopPropagation(); close(); show(); } } else if (e.key === 'Tab' && dd && items[hi] && inp.value && inp.value !== (sel.selectedOptions[0] || {}).textContent) pick(items[hi].v);
+  });
+  inp.addEventListener('blur', () => setTimeout(() => { close(); show(); }, 120));
+  show();
+}
+function enhanceAll(root) { $$('select', root || document).forEach(s => { if (isAccSelect(s)) enhanceAccSelect(s); }); }
+new MutationObserver(ms => { if (ms.some(m => m.addedNodes.length)) enhanceAll(); }).observe(document.documentElement, { childList: true, subtree: true });
+document.addEventListener('scroll', e => { if (!(e.target.closest && e.target.closest('.apdd'))) $$('.apdd').forEach(x => x.remove()); }, true);
 
 /* ================= Start afresh (after testing) =================
    Turns the warehouse link off first so nothing is re-imported mid-way, deletes every record and attached document,
