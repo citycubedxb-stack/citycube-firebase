@@ -23,7 +23,14 @@ h2{font-size:18px;margin:0}
 .dot.on{background:var(--ok);box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent);animation:pulse 2s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @media (prefers-reduced-motion:reduce){.dot.on{animation:none}}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.kpi.money{--kc:var(--wh)}
+.bal{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px dashed var(--line)}
+.bal span:first-child{color:var(--muted)}
+.bal b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bal.tot{border-top:1px solid var(--line);font-weight:600}.bal.tot span:first-child{color:var(--fg)}
+.neg{color:var(--bad)}
+.tag{font-size:11px;padding:1px 6px;border-radius:5px;background:var(--bg);border:1px solid var(--line);margin-left:6px;color:var(--muted)}
 .kpi{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--kc,var(--line));border-radius:var(--r);padding:12px 16px;display:flex;flex-direction:column;gap:2px}
 .kpi .big{font:600 26px/1.2 Georgia,serif;font-variant-numeric:tabular-nums}
 .kpi.bad{--kc:var(--bad)}.kpi.warn{--kc:var(--warn)}.kpi.ok{--kc:var(--ok)}
@@ -106,6 +113,11 @@ a{color:inherit}
     <div id="srclist"></div>
   </section>
 
+  <section id="money">
+    <div class="shead"><h2>Bank and cash</h2><span class="cap">Book balances today, from each company’s accounts app</span></div>
+    <div class="grid" id="balances"></div>
+  </section>
+
   <section id="dates">
     <div class="shead"><h2>Critical dates and cheques</h2><span class="cap">Soonest first · red within 14 days, amber within 45</span></div>
     <div class="tl" id="timeline"></div>
@@ -134,7 +146,7 @@ a{color:inherit}
 
   <details id="notes">
     <summary>How these numbers are worked out</summary>
-    <p class="cap">Everything is read live from your Firebase apps whenever this page is open, and updates the moment anything changes in those apps. <b>CityCube Warehousing</b>: Storage Manager (records, receipts, tax invoices) and Accounts (invoices, receipts &amp; PDCs, supplier bills and payments). <b>CityCube General Trading</b>: CityCube Books (sales, purchases, payments) and Quote Desk (quotes). Amounts are in AED including VAT. “Collected” leaves out cheques that have not cleared yet. Cheques count as open until they are marked cleared or returned in the app that recorded them; an open cheque whose date has arrived shows as “Due – deposit”. VAT returns are due 28 days after each tax period; corporate tax is due 9 months after the financial year ends; both use the VAT period and financial year set in each company’s accounts app. <b>Wahid Karak Cafe</b>: POS orders, day closes and expenses, and the VAT setup in the cafe accounts. <b>HR</b>: employees’ passport, visa, Emirates ID, work permit, insurance and contract expiries, leave requests, pay runs, and company licence and establishment-card dates; HR items appear under the company each employee belongs to.</p>
+    <p class="cap">Everything is read live from your Firebase apps whenever this page is open, and updates the moment anything changes in those apps. <b>CityCube Warehousing</b>: Storage Manager (records, receipts, tax invoices) and Accounts (invoices, receipts &amp; PDCs, supplier bills and payments). <b>CityCube General Trading</b>: CityCube Books (sales, purchases, payments) and Quote Desk (quotes). <b>Bank and cash</b> are book balances worked out exactly the way each accounting app posts them (receipts, payments, transfers, cheques once cleared, journals including opening balances); post-dated cheques count only once they clear. The cafe’s balances include POS days only after they have been posted in the cafe accounts app. Amounts are in AED including VAT. “Collected” leaves out cheques that have not cleared yet. Cheques count as open until they are marked cleared or returned in the app that recorded them; an open cheque whose date has arrived shows as “Due – deposit”. VAT returns are due 28 days after each tax period; corporate tax is due 9 months after the financial year ends; both use the VAT period and financial year set in each company’s accounts app. <b>Wahid Karak Cafe</b>: POS orders, day closes and expenses, and the VAT setup in the cafe accounts. <b>HR</b>: employees’ passport, visa, Emirates ID, work permit, insurance and contract expiries, leave requests, pay runs, and company licence and establishment-card dates; HR items appear under the company each employee belongs to.</p>
   </details>
   <p class="cap" style="text-align:center">Business Command Centre · reads only, never changes your apps</p>
 </div>
@@ -233,10 +245,10 @@ function attach(id, fs) {
     put('payments', fs.collection('payments'));
     put('invoices', fs.collection('invoices').where('date', '>=', addDays(today(), -400)));
     const bk = fs.collection('acc').doc('books');
-    ['receipts', 'payments', 'invoices', 'bills', 'customers', 'vendors', 'meta'].forEach(c => put('acc_' + c, bk.collection(c)));
+    ['receipts', 'payments', 'invoices', 'bills', 'customers', 'vendors', 'meta', 'money', 'transfers', 'journals'].forEach(c => put('acc_' + c, bk.collection(c)));
   }
   if (id === 'gt') {
-    ['sales', 'purchases', 'payments', 'contacts'].forEach(c => put('bk_' + c, fs.collection('bk_' + c)));
+    ['sales', 'purchases', 'payments', 'contacts', 'accounts', 'journals', 'assets', 'payruns', 'vatreturns'].forEach(c => put('bk_' + c, fs.collection('bk_' + c)));
     put('settings', fs.doc('config/settings'), true);
     put('quotes', fs.collection('quotes'));
   }
@@ -246,6 +258,9 @@ function attach(id, fs) {
     put('close', fs.collection('close').where('date', '>=', addDays(today(), -60)));
     put('exp', fs.collection('exp').where('m', '>=', from.slice(0, 7)));
     put('tickets', fs.collection('tickets'));
+    put('accpos', fs.collection('accpos'));
+    put('accj', fs.collection('accj'));
+    put('acccoa', fs.doc('acc/coa'), true);
     put('settings', fs.doc('cfg/settings'), true);
     put('accset', fs.doc('acc/set'), true);
   }
@@ -283,7 +298,7 @@ function buildWH() {
     out.cheques.push({ key: 'whs-' + p.id, date, dir: 'Received', party: p.customer || p.cid, no: p.ref || '', bank: p.bank || '', amount: num(p.amount), co: 'wh', app: 'Storage Manager', status: chequeStatus(date, st), ref: p.no });
   });
   // cheques: Accounts receipts & supplier payments by PDC
-  aRc.filter(r => r.status === 'posted' && r.method === 'pdc' && r.src !== 'wms').forEach(r => { // WMS cheques are already listed above
+  aRc.filter(r => r.status === 'posted' && r.method === 'pdc').forEach(r => {
     const st = r.pdcStatus === 'cleared' ? 'Cleared' : r.pdcStatus === 'bounced' ? 'Bounced' : '';
     out.cheques.push({ key: 'wha-' + r.id, date: r.chqDate || r.date, dir: 'Received', party: cust[r.custId] || '', no: r.chqNo || '', bank: r.chqBank || '', amount: num(r.amount), co: 'wh', app: 'Accounts', status: chequeStatus(r.chqDate || r.date, st), ref: r.no });
   });
@@ -307,24 +322,20 @@ function buildWH() {
   });
   const active = recs.filter(r => !r.outDone);
   const storOwed = recs.reduce((s, r) => s + Math.max(0, num(r.balance)), 0);
-  // Running storage balance on goods still in store = charges accrued to date (incl. VAT) less payments – an estimate, not an invoiced debt
-  const storRun = active.reduce((s, r) => s + num(r.balance), 0);
-  const booksOn = !!meta.company; // Accounts in use: receivables come from issued invoices (incl. those copied from Storage Manager)
   // KPIs
   const storInvM = invs.filter(i => inM(i.date)).reduce((s, i) => s + num(i.total), 0);
-  const accInvM = aInv.filter(i => i.status === 'issued' && i.src !== 'wms' && inM(i.date)).reduce((s, i) => s + num(i.totalAed || i.total), 0);
+  const accInvM = aInv.filter(i => i.status === 'issued' && inM(i.date)).reduce((s, i) => s + num(i.totalAed || i.total), 0);
   const collM = pays.filter(p => !p.void && p.type !== 'Security deposit' && inM(p.date) && !(/cheque/i.test(p.mode || '') && p.chq !== 'Cleared' && (p.chqDate || p.date) > t)).reduce((s, p) => s + num(p.amount), 0)
-    + aRc.filter(r => r.status === 'posted' && r.src !== 'wms' && inM(r.method === 'pdc' ? (r.pdcStatus === 'cleared' ? (r.clearDate || r.date) : '') : r.date)).reduce((s, r) => s + num(r.amount), 0);
+    + aRc.filter(r => r.status === 'posted' && inM(r.method === 'pdc' ? (r.pdcStatus === 'cleared' ? (r.clearDate || r.date) : '') : r.date)).reduce((s, r) => s + num(r.amount), 0);
   out.kpi = [
     { l: 'Invoiced this month', v: aed(storInvM + accInvM), big: true },
     { l: 'Collected this month', v: aed(collM) },
-    { l: 'Owed by customers (invoiced, unpaid)', v: aed(booksOn ? accOwed : storOwed) },
-    { l: 'Running storage balance (not yet invoiced, est.)', v: aed(storRun) },
+    { l: 'Owed by customers', v: aed(storOwed + accOwed) },
     { l: 'Owed to suppliers', v: aed(owedSup) },
     { l: 'Customers in storage', v: String(active.length) }
   ];
   invs.forEach(i => { const m = String(i.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(i.total); });
-  aInv.filter(i => i.status === 'issued' && i.src !== 'wms').forEach(i => { const m = String(i.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(i.totalAed || i.total); });
+  aInv.filter(i => i.status === 'issued').forEach(i => { const m = String(i.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(i.totalAed || i.total); });
   // storage KYC expiries & balances on closed jobs
   active.forEach(r => { if (r.idexp && r.idexp >= t && daysTo(r.idexp) <= 60) out.dates.push({ date: r.idexp, item: `Storage customer ${r.cid}: ID on file expires`, kind: 'KYC', co: 'wh', app: 'Storage Manager' }); });
   const expired = active.filter(r => r.idexp && r.idexp < t);
@@ -462,8 +473,9 @@ function buildPOS() {
   const days = Array.from(new Set(sold.map(o => o.date))).filter(d => d && d < t && d >= addDays(t, -30)).sort();
   const unclosed = days.filter(d => !(closes[d] && closes[d].closed));
   if (unclosed.length) out.issues.push({ sev: 'High', co: 'pos', area: 'Cash', issue: `${unclosed.length} trading day${unclosed.length > 1 ? 's' : ''} in the last 30 not closed (${unclosed.slice(-4).map(fdate).join(', ')})`, act: 'Count the drawer and close each day in the POS' });
-  const short = Object.values(closes).filter(c => c.closed && !c.noCount && Math.abs(num(c.diff)) >= 1 && c.date >= addDays(t, -30));
-  if (short.length) out.issues.push({ sev: 'Medium', co: 'pos', area: 'Cash', issue: `Cash difference on ${short.length} day${short.length > 1 ? 's' : ''} in the last 30 (net ${aed(short.reduce((s, c) => s + num(c.diff), 0))})`, act: 'Check the day-close notes with the cashier' });
+  // A difference counts as dealt with once the day close carries a note explaining it.
+  const short = Object.values(closes).filter(c => c.closed && !c.noCount && Math.abs(num(c.diff)) >= 1 && c.date >= addDays(t, -30) && !String(c.note || '').trim()).sort((a, b) => a.date < b.date ? -1 : 1);
+  if (short.length) out.issues.push({ sev: 'Medium', co: 'pos', area: 'Cash', issue: `Unexplained cash difference: ${short.map(c => `${fdate(c.date)} ${num(c.diff) < 0 ? 'short' : 'over'} ${aed(Math.abs(num(c.diff)))}`).join('; ')}`, act: 'Find the cause, then in POS › Day close pick that date, re-enter the count with a note and tap Update day close' });
   const last = sold.map(o => o.date).sort().pop();
   if (ST.pos.state === 'live' && !ST.pos.errors.orders && (!last || daysTo(last) <= -3)) out.issues.push({ sev: 'High', co: 'pos', area: 'POS', issue: last ? `No sales recorded since ${fdate(last)}` : 'No sales recorded in the last 200 days', act: 'Check the POS is in use and online' });
   const set = DATA.pos.settings || {}, acc = DATA.pos.accset || null;
@@ -534,9 +546,58 @@ function buildHR() {
   return out;
 }
 
+/* ================= bank & cash balances =================
+   Same postings each accounting app makes to its cash and bank accounts, up to today. */
+function balWH() {
+  const t = today(), meta = Object.fromEntries(L('wh', 'acc_meta').map(d => [d.id, d]));
+  const coa = ((meta.coa || {}).list || []).filter(a => a.group === 'cash');
+  if (!coa.length) return null;
+  const b = {}; const add = (d, a, v) => { if (!a || !d || d > t) return; b[a] = r2((b[a] || 0) + num(v)); };
+  const live = (x) => x.status === 'posted';
+  L('wh', 'acc_receipts').filter(live).forEach(r => { if (r.method === 'pdc') { if (r.pdcStatus === 'cleared' && r.clearDate) add(r.clearDate, r.acc, r.amount); } else add(r.date, r.acc, r.amount); });
+  L('wh', 'acc_payments').filter(live).forEach(p => { if (p.method === 'pdc') { if (p.pdcStatus === 'cleared' && p.clearDate) add(p.clearDate, p.acc, -num(p.amount)); } else add(p.date, p.acc, -num(p.amount)); });
+  L('wh', 'acc_money').filter(live).forEach(m => add(m.date, m.acc, (m.dir === 'in' ? 1 : -1) * num(m.total)));
+  L('wh', 'acc_transfers').filter(live).forEach(x => { add(x.date, x.to, x.amount); add(x.date, x.from, -num(x.amount)); });
+  L('wh', 'acc_journals').filter(live).forEach(j => (j.lines || []).forEach(l => add(j.date, l.acc, num(l.dr) - num(l.cr))));
+  return coa.map(a => ({ code: a.code, name: a.name, bank: !!a.bank, bal: b[a.code] || 0, app: 'Accounts' }));
+}
+function balGT() {
+  const t = today(), accs = L('gt', 'bk_accounts').filter(a => a.grp === 'cash' && a.active !== false);
+  if (!accs.length) return null;
+  const b = {}; const add = (d, a, v) => { if (!a || !d || d > t) return; b[a] = r2((b[a] || 0) + num(v)); };
+  const live = (x) => x && x.status === 'posted';
+  L('gt', 'bk_purchases').filter(d => live(d) && d.type === 'bill' && d.paidFrom).forEach(d => add(d.paidDate || d.date, d.paidFrom, -calcDoc(d, 'P')));
+  L('gt', 'bk_payments').filter(live).forEach(p => {
+    const amtA = r2(num(p.amount) * (num(p.rate) || 1));
+    if (p.kind === 'transfer') { add(p.date, p.toAcc, p.toAmount ? r2(num(p.toAmount) * (num(p.toRate) || 1)) : amtA); add(p.date, p.bankAcc, -amtA); return; }
+    const sg = p.kind === 'receipt' ? 1 : -1;
+    if (p.method === 'pdc') { if (p.clearedDate) add(p.clearedDate, p.bankAcc, sg * amtA); } else add(p.date, p.bankAcc, sg * amtA);
+    if (num(p.charges)) add(p.date, p.bankAcc, -num(p.charges));
+  });
+  L('gt', 'bk_journals').filter(live).forEach(j => { (j.lines || []).forEach(l => add(j.date, l.acc, num(l.dr) - num(l.cr))); if (j.reverseDate) (j.lines || []).forEach(l => add(j.reverseDate, l.acc, num(l.cr) - num(l.dr))); });
+  L('gt', 'bk_assets').forEach(a => { if (a.status === 'void') return; if (a.acqVia === 'post' && a.acqFrom) add(a.acqDate, a.acqFrom, -num(a.cost)); if (a.disposedDate && num(a.proceeds)) add(a.disposedDate, a.proceedsAcc || '1110', num(a.proceeds)); });
+  L('gt', 'bk_payruns').filter(live).forEach(r => { if (r.paidDate && r.paidFrom) { const net = r.totals && r.totals.net != null ? num(r.totals.net) : (r.lines || []).reduce((s, l) => s + num(l.net), 0); add(r.paidDate, r.paidFrom, -net); } });
+  L('gt', 'bk_vatreturns').filter(v => v.status === 'filed' && v.paidOn && v.paidFrom).forEach(v => { const x = v.boxes || {}; add(v.paidOn, v.paidFrom, -(num(x.b12) - num(x.b13))); });
+  return accs.sort((a, c) => String(a.code).localeCompare(String(c.code))).map(a => ({ code: a.code, name: a.name + (a.cur && a.cur !== 'AED' ? ' (' + a.cur + ', shown in AED)' : ''), bank: !!a.bank && !/cash/i.test(a.name), bal: b[a.code] || 0, app: 'CityCube Books' }));
+}
+const POS_CASH = [['1000', 'Cash in drawer (till)', 0], ['1005', 'Petty cash', 0], ['1010', 'Bank – current account', 1], ['1030', 'Cash with delivery staff', 0], ['1040', 'Takings awaiting deposit', 0]];
+function balPOS() {
+  const pos = L('pos', 'accpos'), jm = []; L('pos', 'accj').forEach(d => { const o = d.o || {}; for (const id in o) if (o[id] && o[id].lines && !o[id].void) jm.push(o[id]); });
+  if (!pos.length && !jm.length) return null;
+  const custom = DATA.pos.acccoa || {}; const m = {};
+  POS_CASH.forEach(([c, n, bk]) => m[c] = { code: c, name: n, bank: !!bk });
+  for (const c in custom) { const a = custom[c] || {}; if (a.del) { delete m[c]; continue; } if (a.g === 'cash' || a.money || a.bank || m[c]) m[c] = Object.assign({ code: c }, m[c] || {}, { name: a.name || (m[c] || {}).name || c, bank: !!(a.bank || (m[c] || {}).bank) }); }
+  const t = today(), b = {};
+  pos.concat(jm).forEach(e => { if (!e.date || e.date > t) return; (e.lines || []).forEach(l => { if (m[l.a]) b[l.a] = r2((b[l.a] || 0) + num(l.dr) - num(l.cr)); }); });
+  const lastPos = pos.map(p => p.date).sort().pop();
+  return Object.values(m).sort((a, c) => a.code.localeCompare(c.code)).map(a => ({ code: a.code, name: a.name, bank: a.bank, bal: b[a.code] || 0, app: 'Cafe accounts', asOf: lastPos }));
+}
+
 function build() {
   const B = { wh: buildWH, gt: buildGT, pos: buildPOS, hr: buildHR };
-  const M = { cheques: [], dates: [], issues: [], kpi: {}, months: {} };
+  const M = { cheques: [], dates: [], issues: [], kpi: {}, months: {}, bal: {} };
+  const BAL = { wh: balWH, gt: balGT, pos: balPOS };
+  for (const id in BAL) { if (ST[id].state !== 'live') continue; try { M.bal[id] = BAL[id](); } catch (e) { console.error(e); M.bal[id] = { error: e.message }; } }
   for (const id in B) {
     if (ST[id].state !== 'live') continue;
     let p; try { p = B[id](); } catch (e) { console.error(e); M.issues.push({ sev: 'Low', co: id, area: 'Dashboard', issue: `Could not work out ${SRC[id].name} figures: ${e.message}`, act: 'Tell Claude so the dashboard can be fixed' }); continue; }
@@ -551,6 +612,7 @@ function build() {
     const b = M.cheques.filter(c => c.co === co && c.status === 'Bounced' && daysTo(c.date) >= -60);
     if (b.length) M.issues.push({ sev: 'High', co, area: 'Cheques', issue: `${b.length} cheque${b.length > 1 ? 's' : ''} returned unpaid in the last 60 days (${aed(b.reduce((s, c) => s + c.amount, 0))})`, act: 'Follow up with the drawer; the balance is back on their account' });
   });
+  for (const id in M.bal) { const l = Array.isArray(M.bal[id]) ? M.bal[id] : []; l.filter(a => a.bal < -0.5).forEach(a => M.issues.push({ sev: 'High', co: id, area: 'Bank & cash', issue: `${a.name} shows a negative balance of ${aed(a.bal)} in ${a.app}`, act: 'Check for missing receipts or transfers, or fund the account' })); }
   M.dates.filter(d => d.kind === 'Tax' && daysTo(d.date) <= 14).forEach(d => M.issues.push({ sev: 'High', co: d.co, area: 'Tax / compliance', issue: `${d.item} in ${daysTo(d.date)} day${daysTo(d.date) === 1 ? '' : 's'} (${fdate(d.date)})`, act: 'Prepare and file on EmaraTax' }));
   // connection issues
   SOURCES.forEach(s => {
@@ -590,7 +652,10 @@ function render() {
   $('#lead').innerHTML = anyLive
     ? `<b>${high}</b> high-priority issue${high === 1 ? '' : 's'} need${high === 1 ? 's' : ''} you now.` + (next ? ` Next critical date: <b>${esc(next.item)}</b> ${next.date === today() ? '<b>today</b>' : 'in <b>' + daysTo(next.date) + '</b> day' + (daysTo(next.date) === 1 ? '' : 's')}.` : '') + (late ? ` <b>${late}</b> item${late === 1 ? ' is' : 's are'} past ${late === 1 ? 'its' : 'their'} date.` : '')
     : 'Connect your apps to see live figures: open <b>Connections</b> and sign in with your usual app login.';
+  const balAll = Object.entries(M.bal).filter(([id, l]) => Array.isArray(l) && keep(id)).flatMap(([, l]) => l);
+  const bankT = balAll.filter(a => a.bank).reduce((s, a) => s + a.bal, 0), cashT = balAll.filter(a => !a.bank).reduce((s, a) => s + a.bal, 0);
   $('#kpis').innerHTML = [
+    `<div class="kpi money"><span class="cap">Bank &amp; cash today</span><span class="big">${balAll.length ? short(bankT + cashT) : '—'}</span><span class="cap">${balAll.length ? 'Bank ' + short(bankT) + ' · Cash ' + short(cashT) : 'from your accounts apps'}</span></div>`,
     `<div class="kpi bad"><span class="cap">High-priority issues</span><span class="big">${anyLive ? high : '—'}</span><span class="cap">across your apps</span></div>`,
     `<div class="kpi warn"><span class="cap">Next critical date</span><span class="big">${next ? (daysTo(next.date) === 0 ? 'Today' : daysTo(next.date) + ' <span class="cap">day' + (daysTo(next.date) === 1 ? '' : 's') + '</span>') : '—'}</span><span class="cap">${next ? esc(next.item) : ''}</span></div>`,
     `<div class="kpi ok"><span class="cap">Cheques to receive · next 30 days</span><span class="big">${anyLive ? short(sum(in30)) : '—'}</span><span class="cap">${in30.length} cheque${in30.length === 1 ? '' : 's'}</span></div>`,
@@ -608,6 +673,22 @@ function render() {
   $('#chqtable').innerHTML = rows.length ? rows.map(c => `<tr><td>${fdate(c.date)}</td><td><span class="pill ${c.dir === 'Issued' ? 'High' : 'Good'}">${c.dir}</span></td><td>${esc(c.party)}</td><td>${esc(c.no)}</td><td>${esc(c.bank)}</td><td>${esc(SRC[c.co].name)}</td><td>${esc(c.app)}</td><td class="n ${c.dir === 'Issued' ? 'out' : 'in'}">${fmt(c.amount)}</td><td><span class="pill ${c.status === 'Cleared' ? 'Good' : c.status === 'Bounced' || c.status === 'Due – deposit' ? 'High' : 'Medium'}">${esc(c.status)}</span></td></tr>`).join('')
     : `<tr><td colspan="9" class="empty">${anyLive ? 'No open post-dated cheques in Storage Manager, Accounts or Books.' : 'Waiting for your apps to connect.'}</td></tr>`;
   drawChequeChart(openC);
+  const pdcIn = (co) => chq.filter(c => c.co === co && c.dir === 'Received' && isOpenCheque(c)).reduce((s, c) => s + c.amount, 0);
+  const pdcOut = (co) => chq.filter(c => c.co === co && c.dir === 'Issued' && isOpenCheque(c)).reduce((s, c) => s + c.amount, 0);
+  $('#balances').innerHTML = ['wh', 'gt', 'pos'].filter(keep).map(id => {
+    const s = SRC[id], l = M.bal[id], st = ST[id];
+    const head = `<div class="coname"><span class="badge">${s.ini}</span><span>${esc(s.name)}</span></div>`;
+    if (st.state !== 'live') return `<div class="card co" style="--cc:${s.color}">${head}<div class="empty">${st.state === 'connecting' ? 'Connecting…' : 'Not connected. Open Connections to sign in.'}</div></div>`;
+    if (l && l.error) return `<div class="card co" style="--cc:${s.color}">${head}<div class="empty err">Couldn’t work out balances: ${esc(l.error)}</div></div>`;
+    const errKeys = Object.keys(st.errors || {}).filter(k => /^(acc_|bk_accounts|bk_payments|bk_journals|accpos|accj)/.test(k));
+    if (!l) return `<div class="card co" style="--cc:${s.color}">${head}<div class="empty">${errKeys.length ? 'Your login can’t read the accounts in this app. Ask the owner for accountant access.' : 'The accounts app for this company isn’t set up yet, so there are no bank or cash accounts to show.'}</div></div>`;
+    const tot = l.reduce((x, a) => x + a.bal, 0), pi = pdcIn(id), po = pdcOut(id);
+    const shown = l.filter(a => Math.abs(a.bal) > 0.004 || a.bank || /^(1000|1010|1020|1110)$/.test(a.code));
+    return `<div class="card co" style="--cc:${s.color}">${head}<div class="cap">Total bank &amp; cash</div><div class="cobig ${tot < 0 ? 'neg' : ''}">${aed(tot)}</div>
+      ${shown.map(a => `<div class="bal"><span>${esc(a.name)}<span class="tag">${a.bank ? 'Bank' : 'Cash'}</span></span><b class="${a.bal < 0 ? 'neg' : ''}">${aed(a.bal)}</b></div>`).join('')}
+      ${pi || po ? `<div class="bal tot"><span>Cheques not yet cleared</span><b><span class="in">+ ${fmt(pi)}</span> · <span class="out">− ${fmt(po)}</span></b></div><div class="bal"><span>Bank &amp; cash after cheques clear</span><b>${aed(tot + pi - po)}</b></div>` : ''}
+      <div class="cap">From ${esc(l[0] ? l[0].app : '')}${l[0] && l[0].asOf ? ' · POS days posted up to ' + fdate(l[0].asOf) : ''}${errKeys.length ? ' · <span class="err">some records hidden from your login</span>' : ''}</div></div>`;
+  }).join('');
   // companies
   $('#permonth').textContent = 'This month: ' + MON[dubaiNow().getUTCMonth()] + ' ' + dubaiNow().getUTCFullYear();
   $('#companies').innerHTML = SOURCES.filter(s => keepCard(s.id)).map(s => {
