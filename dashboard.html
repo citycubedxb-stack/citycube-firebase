@@ -245,6 +245,7 @@ function attach(id, fs) {
     put('orders', fs.collection('orders').where('date', '>=', from));
     put('close', fs.collection('close').where('date', '>=', addDays(today(), -60)));
     put('exp', fs.collection('exp').where('m', '>=', from.slice(0, 7)));
+    put('tickets', fs.collection('tickets'));
     put('settings', fs.doc('cfg/settings'), true);
     put('accset', fs.doc('acc/set'), true);
   }
@@ -432,7 +433,7 @@ function buildPOS() {
   const t = today(), mStart = t.slice(0, 8) + '01';
   const orders = [];
   L('pos', 'orders').forEach(d => { const o = d.o || {}; for (const id in o) orders.push(Object.assign({ id }, o[id])); });
-  const sold = orders.filter(o => o.status !== 'cancelled' && !o.del);
+  const sold = orders.filter(o => o.status !== 'cancelled' && !o.del && !o.void);
   const sum = (l, f) => l.reduce((s, o) => s + num(f(o)), 0);
   const thisM = sold.filter(o => (o.date || '') >= mStart), todayO = sold.filter(o => o.date === t);
   const netM = sum(thisM, o => o.net != null ? o.net : num(o.total) / 1.05), costM = sum(thisM, o => (o.lines || []).reduce((s, l) => s + num(l.c) * num(l.q), 0));
@@ -447,8 +448,11 @@ function buildPOS() {
     { l: 'Expenses this month', v: aed(expM) }
   ];
   // open orders from earlier days
-  const stale = orders.filter(o => OPEN_ST.includes(o.status) && (o.date || '') < t && !o.del);
-  if (stale.length) out.issues.push({ sev: 'High', co: 'pos', area: 'POS', issue: `${stale.length} order${stale.length > 1 ? 's' : ''} from earlier days still open (${aed(sum(stale, o => o.total))})`, act: `Mark ${stale.length > 1 ? 'them' : 'it'} served or cancel ${stale.length > 1 ? 'them' : 'it'} in the POS` });
+  // Paid bills keep a kitchen status; the kitchen board only shows today's, so old ones are harmless.
+  // What matters is unpaid held orders / open tables (tickets) left from earlier days.
+  const tk = L('pos', 'tickets').filter(k => !k.del && (k.lines || []).length && k.ts && iso(new Date(num(k.ts) + 4 * 3600e3)) < t);
+  const tkVal = tk.reduce((s, k) => s + (k.lines || []).reduce((a, l) => a + num(l.p) * num(l.q), 0), 0);
+  if (tk.length) out.issues.push({ sev: 'Medium', co: 'pos', area: 'POS', issue: `${tk.length} unpaid held order${tk.length > 1 ? 's' : ''} or open table${tk.length > 1 ? 's' : ''} left from earlier days (about ${aed(tkVal)})`, act: `Open POS › Open orders, then charge ${tk.length > 1 ? 'them' : 'it'} or remove ${tk.length > 1 ? 'them' : 'it'}` });
   // day closes
   const closes = Object.fromEntries(L('pos', 'close').filter(c => /^\d{4}-\d{2}-\d{2}$/.test(c.id || '')).map(c => [c.id, c]));
   const days = Array.from(new Set(sold.map(o => o.date))).filter(d => d && d < t && d >= addDays(t, -30)).sort();
