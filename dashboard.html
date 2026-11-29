@@ -283,7 +283,7 @@ function buildWH() {
     out.cheques.push({ key: 'whs-' + p.id, date, dir: 'Received', party: p.customer || p.cid, no: p.ref || '', bank: p.bank || '', amount: num(p.amount), co: 'wh', app: 'Storage Manager', status: chequeStatus(date, st), ref: p.no });
   });
   // cheques: Accounts receipts & supplier payments by PDC
-  aRc.filter(r => r.status === 'posted' && r.method === 'pdc').forEach(r => {
+  aRc.filter(r => r.status === 'posted' && r.method === 'pdc' && r.src !== 'wms').forEach(r => { // WMS cheques are already listed above
     const st = r.pdcStatus === 'cleared' ? 'Cleared' : r.pdcStatus === 'bounced' ? 'Bounced' : '';
     out.cheques.push({ key: 'wha-' + r.id, date: r.chqDate || r.date, dir: 'Received', party: cust[r.custId] || '', no: r.chqNo || '', bank: r.chqBank || '', amount: num(r.amount), co: 'wh', app: 'Accounts', status: chequeStatus(r.chqDate || r.date, st), ref: r.no });
   });
@@ -307,20 +307,24 @@ function buildWH() {
   });
   const active = recs.filter(r => !r.outDone);
   const storOwed = recs.reduce((s, r) => s + Math.max(0, num(r.balance)), 0);
+  // Running storage balance on goods still in store = charges accrued to date (incl. VAT) less payments – an estimate, not an invoiced debt
+  const storRun = active.reduce((s, r) => s + num(r.balance), 0);
+  const booksOn = !!meta.company; // Accounts in use: receivables come from issued invoices (incl. those copied from Storage Manager)
   // KPIs
   const storInvM = invs.filter(i => inM(i.date)).reduce((s, i) => s + num(i.total), 0);
-  const accInvM = aInv.filter(i => i.status === 'issued' && inM(i.date)).reduce((s, i) => s + num(i.totalAed || i.total), 0);
+  const accInvM = aInv.filter(i => i.status === 'issued' && i.src !== 'wms' && inM(i.date)).reduce((s, i) => s + num(i.totalAed || i.total), 0);
   const collM = pays.filter(p => !p.void && p.type !== 'Security deposit' && inM(p.date) && !(/cheque/i.test(p.mode || '') && p.chq !== 'Cleared' && (p.chqDate || p.date) > t)).reduce((s, p) => s + num(p.amount), 0)
-    + aRc.filter(r => r.status === 'posted' && inM(r.method === 'pdc' ? (r.pdcStatus === 'cleared' ? (r.clearDate || r.date) : '') : r.date)).reduce((s, r) => s + num(r.amount), 0);
+    + aRc.filter(r => r.status === 'posted' && r.src !== 'wms' && inM(r.method === 'pdc' ? (r.pdcStatus === 'cleared' ? (r.clearDate || r.date) : '') : r.date)).reduce((s, r) => s + num(r.amount), 0);
   out.kpi = [
     { l: 'Invoiced this month', v: aed(storInvM + accInvM), big: true },
     { l: 'Collected this month', v: aed(collM) },
-    { l: 'Owed by customers', v: aed(storOwed + accOwed) },
+    { l: 'Owed by customers (invoiced, unpaid)', v: aed(booksOn ? accOwed : storOwed) },
+    { l: 'Running storage balance (not yet invoiced, est.)', v: aed(storRun) },
     { l: 'Owed to suppliers', v: aed(owedSup) },
     { l: 'Customers in storage', v: String(active.length) }
   ];
   invs.forEach(i => { const m = String(i.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(i.total); });
-  aInv.filter(i => i.status === 'issued').forEach(i => { const m = String(i.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(i.totalAed || i.total); });
+  aInv.filter(i => i.status === 'issued' && i.src !== 'wms').forEach(i => { const m = String(i.date || '').slice(0, 7); if (m) out.months[m] = (out.months[m] || 0) + num(i.totalAed || i.total); });
   // storage KYC expiries & balances on closed jobs
   active.forEach(r => { if (r.idexp && r.idexp >= t && daysTo(r.idexp) <= 60) out.dates.push({ date: r.idexp, item: `Storage customer ${r.cid}: ID on file expires`, kind: 'KYC', co: 'wh', app: 'Storage Manager' }); });
   const expired = active.filter(r => r.idexp && r.idexp < t);
