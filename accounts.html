@@ -2285,7 +2285,7 @@ VIEWS.company = {
       <div>Keep VAT records for at least five years and Corporate Tax records for seven. Download a full backup regularly and keep it offline. The backup file contains the books; attached documents stay in ${MODE === 'firebase' ? 'Firestore' : MODE === 'cloud' ? 'the page storage' : 'this browser'} and can be downloaded from each record.</div>
       <div class="row"><button class="btn pri" id="bk">Download full backup (JSON)</button><button class="btn" id="rs">Restore from backup…</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>
       ${MODE === 'local' ? '<div class="row"><button class="btn acc" onclick="connectFirebase()">Connect to Firebase (shared with the warehouse system)</button></div>' : ''}${MODE === 'firebase' ? firestoreRulesHelp() : ''}
-      <div class="row"><button class="btn" id="lock">Change period lock date</button><button class="btn dng" id="wipe">Erase all data…</button></div></div></div>
+      <div class="row"><button class="btn" id="lock">Change period lock date</button><button class="btn dng" id="wipe">Start afresh – erase test data…</button></div></div></div>
     </div>`;
   },
   mount(el) {
@@ -2298,7 +2298,7 @@ VIEWS.company = {
       let n = 0; for (const c of COLS) for (const r of Object.values(o.data[c] || {})) { await Store.save(c, r); n++; } toast(`Restored ${n} records`);
     };
     $('#lock', el).onclick = async () => { const v = await promptDlg('Period lock date', fDate('Lock all postings on or before', 'lockDate', company().lockDate) + '<div class="small muted">Leave blank to unlock. Filing a VAT return sets this automatically.</div>'); if (!v) return; await Store.save('meta', { ...clone(S.meta.company), lockDate: v.lockDate }); toast('Lock date updated'); };
-    $('#wipe', el).onclick = async () => { const v = await promptDlg('Erase all data', '<div class="small muted">This permanently deletes every record in these books. Type ERASE to confirm.</div>' + fText('Confirmation', 'c', ''), 'Erase'); if (!v || v.c !== 'ERASE') return; for (const c of COLS) for (const id of Object.keys(S[c])) await Store.remove(c, id); toast('All data erased'); };
+    $('#wipe', el).onclick = startAfresh;
   }
 };
 function companyForm() {
@@ -2330,6 +2330,36 @@ function servicesForm() {
   });
 }
 
+/* ================= Start afresh (after testing) =================
+   Turns the warehouse link off first so nothing is re-imported mid-way, deletes every record and attached document,
+   and can keep the set-up (company profile, chart of accounts, service catalogue, quotation settings). */
+async function startAfresh() {
+  const C0 = S.meta.company ? clone(S.meta.company) : null;
+  const n0 = COLS.filter(c => c !== 'meta').reduce((t, c) => t + Object.keys(S[c]).length, 0);
+  const v = await promptDlg('Start afresh – erase test data', `<div class="small muted">Permanently deletes all <b>${n0}</b> records in these books — invoices, receipts, bills, payments, vouchers, journals, customers, suppliers, assets, staff, VAT returns${MODE === 'firebase' ? ', quotations' : ''} and every attached document. This cannot be undone, so download a backup first.</div>
+    ${fChk('Keep my set-up: company profile, chart of accounts, service catalogue and quotation settings', 'keep', true)}
+    ${MODE === 'firebase' ? fChk('Also delete quotations (shared with the warehouse front desk)', 'q', true) : ''}
+    <div class="small muted">The warehouse link is switched off automatically. Clear the warehouse system's test data next, then switch the link back on with your go-live date.</div>
+    ${fText('Type ERASE to confirm', 'c', '')}`, 'Erase everything');
+  if (!v) return; if (String(v.c || '').trim().toUpperCase() !== 'ERASE') return toast('Cancelled — type ERASE to confirm', 1);
+  if (!CAN_WRITE) return toast('You have view-only access', 1);
+  const keep = v.keep && C0 ? { company: { ...C0, lockDate: '', vatSkip: [], wms: { ...(C0.wms || {}), on: false } }, coa: S.meta.coa ? clone(S.meta.coa) : null, services: S.meta.services ? clone(S.meta.services) : null } : null;
+  try {
+    if (C0) await Store.save('meta', { ...C0, wms: { ...(C0.wms || {}), on: false } });
+    if (typeof WMS !== 'undefined' && WMS.stop) WMS.stop();
+    toast('Erasing… please keep this page open'); let n = 0;
+    if (MODE === 'firebase') {
+      const cols = [...COLS.filter(c => c !== 'meta' && (c !== 'quotes' || v.q)), 'files', 'meta'];
+      for (const c of cols) { const sn = await FBC(c).get(); for (let i = 0; i < sn.docs.length; i += 400) { const b = FS.batch(); sn.docs.slice(i, i + 400).forEach(d => { b.delete(d.ref); n++; }); await b.commit(); } }
+    } else {
+      for (const c of COLS) for (const id of Object.keys(S[c])) { await Store.remove(c, id); n++; }
+      try { if (MODE === 'cloud') { const sn = await DBH.collection('files').get(); for (const d of sn.docs) { await DBH.collection('files').doc(d.id).delete(); n++; } } else { const db = await Files.idb(); db.transaction('c', 'readwrite').objectStore('c').clear(); } } catch (e) { }
+    }
+    if (keep) for (const [id, doc] of Object.entries(keep)) if (doc) await Store.save('meta', { ...doc, id });
+    toast(`Erased ${n} items. ${keep ? 'Set-up kept — set your go-live date and opening balances.' : 'Starting the set-up screen…'}`);
+    setTimeout(() => { location.hash = keep ? 'company' : 'dashboard'; location.reload(); }, 1800);
+  } catch (e) { console.error(e); toast('Could not finish erasing: ' + (e.code === 'permission-denied' ? 'permission denied — only admins / accountants can do this' : e.message || e.code), 1); }
+}
 /* ================= Boot ================= */
 function boot() {
   $('#side .brand img').src = LOGO;
