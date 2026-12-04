@@ -118,6 +118,9 @@ td.qed{white-space:normal;text-align:left;background:var(--bg)}
 .chk{display:flex;gap:8px;align-items:flex-start;font-size:.88rem;text-transform:none;letter-spacing:0;color:var(--fg);font-weight:400;margin:0}
 .chk input{margin-top:3px;accent-color:var(--navy)}
 #qsheet ul{margin:0;padding-left:18px;font-size:12px}
+.manbox{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:8px}
+.manbox[data-on="1"]{border-color:var(--navy);background:var(--navy-soft)}
+.manrow{display:flex;gap:8px;flex-wrap:wrap}.manrow select{flex:2;min-width:180px}.manrow input{flex:1;min-width:100px}
 </style>
 
 <div class="wrap">
@@ -195,6 +198,15 @@ td.qed{white-space:normal;text-align:left;background:var(--bg)}
           <div id="cRec" data-lv="rec" role="button" tabindex="0" aria-pressed="true"><span>Recommended</span><b id="rec">–</b><span>Formula price</span></div>
           <div id="floBox" data-lv="flo" role="button" tabindex="0" aria-pressed="false"><span>Walk-away floor</span><b id="flo">–</b><span id="flon"></span></div>
         </div>
+        <div class="manbox" id="manBox" data-on="0">
+          <span class="lbl" style="margin:0">Or enter a manual rate</span>
+          <div class="manrow">
+            <select id="man_u" aria-label="Manual rate basis"><option value="sqft">AED per sq ft per month</option><option value="cbm">AED per CBM per month</option><option value="tot">AED total per month</option></select>
+            <input type="number" id="man_v" min="0" step="0.01" placeholder="e.g. 9.50" aria-label="Manual rate">
+            <button type="button" class="btn ghost" id="man_clr">Use formula</button>
+          </div>
+          <div class="note" id="mannote">Type a rate to quote your own price. Everything below (deposit, payments, quotation) follows it.</div>
+        </div>
       </div>
       <div id="gaugeBox">
         <h2>Where this sits in the rent band</h2>
@@ -217,7 +229,12 @@ td.qed{white-space:normal;text-align:left;background:var(--bg)}
             <button type="button" id="lv-ask" data-lv="ask" aria-pressed="false">Opening ask</button>
             <button type="button" id="lv-rec" data-lv="rec" aria-pressed="true">Recommended</button>
             <button type="button" id="lv-flo" data-lv="flo" aria-pressed="false">Walk-away floor</button>
+            <button type="button" id="lv-man" data-lv="man" aria-pressed="false">Manual rate</button>
           </div>
+        </div>
+        <div id="apprBox" hidden>
+          <label for="q_appr">Approved by (required: this manual rate is below the walk-away floor)</label>
+          <input type="text" id="q_appr" style="width:100%;background:var(--bg);border:1px solid var(--bad);border-radius:7px;padding:9px 10px" placeholder="Name of the owner or manager who approved">
         </div>
         <div>
           <span class="lbl">Additional information printed on the quotation</span>
@@ -294,7 +311,8 @@ var DEF={notes:'DEWA (electricity and water) charges, where applicable, are char
 var CFG=Object.assign({},DEF);
 try{}catch(e){}
 var LEVEL='rec',curQ=null,Q={};var unit='sqft',tunit='months';
-function levelName(l){return l==='ask'?'Opening ask':l==='flo'?'Walk-away floor':'Recommended'}var TU={days:{max:90,k:1/30},weeks:{max:52,k:7/30},months:{max:12,k:1}};
+function levelName(l){return l==='ask'?'Opening ask':l==='flo'?'Walk-away floor':l==='man'?'Manual rate':'Recommended'}
+function manInfo(sq,cb){var v=parseFloat($('man_v').value),u=$('man_u').value;if(!(v>0))return 0;return Math.round(u==='sqft'?v*sq:u==='cbm'?v*cb:v)}var TU={days:{max:90,k:1/30},weeks:{max:52,k:7/30},months:{max:12,k:1}};
 function fmtT(m){var d=Math.round(m*30);if(m<1-1e-9){return d%7===0&&d>=7?(d/7)+(d===7?' week':' weeks'):d+(d===1?' day':' days')}var r=Math.round(m*10)/10;return r+(r===1?' month':' months')}
 var $=function(i){return document.getElementById(i)};
 var AED=function(n){return 'AED '+Math.round(n).toLocaleString('en-US')};
@@ -353,11 +371,13 @@ function render(){
   var m0=p.monthly;
   var ask=Math.min(r5(m0*(1+CFG.open/100)),Math.ceil(CFG.max*sh/12));ask=Math.max(ask,m0);
   var flo=Math.max(r5(m0*(1-CFG.floor/100)),Math.ceil(CFG.min*sh/12));flo=Math.min(flo,m0);
-  var m=LEVEL==='ask'?ask:LEVEL==='flo'?flo:m0;
+  var manM=manInfo(sq,cb);if(LEVEL==='man'&&!manM)LEVEL='rec';
+  var m=LEVEL==='man'?manM:LEVEL==='ask'?ask:LEVEL==='flo'?flo:m0;
   var yr=m*12,tot=Math.round(m*st.months),minTot=false;
   $('mlabel').textContent='Quoted monthly rent, '+levelName(LEVEL).toLowerCase()+' (excl. VAT)';
   [['cAsk','ask'],['cRec','rec'],['floBox','flo']].forEach(function(a){$(a[0]).setAttribute('aria-pressed',String(LEVEL===a[1]))});
-  ['ask','rec','flo'].forEach(function(l){$('lv-'+l).setAttribute('aria-pressed',String(LEVEL===l))});
+  ['ask','rec','flo','man'].forEach(function(l){$('lv-'+l).setAttribute('aria-pressed',String(LEVEL===l))});
+  $('manBox').dataset.on=LEVEL==='man'?'1':'0';
   if(tot<CFG.mm){tot=CFG.mm;minTot=true}
   $('monthly').innerHTML=AED(m)+' <small>/ month</small>';
   $('rates').textContent='AED '+N2(m/sq)+' per sq ft per month · AED '+N2(m/cb)+' per CBM per month · AED '+N2(yr/sq)+' per sq ft per year'+(st.months<1.5?' · AED '+N2(m/30)+' per day':'');
@@ -375,6 +395,14 @@ function render(){
   $('ask').textContent=AED(ask);$('rec').textContent=AED(m0);$('flo').textContent=AED(flo);
   $('askn').textContent=ask===m0?'At the list ceiling':'Start here, +'+CFG.open+'%';
   $('flon').textContent=flo===m0?'At the rate floor':'Do not go below, -'+CFG.floor+'%';
+  var belowFloor=false;
+  if(LEVEL==='man'){
+    var dv=(m/m0-1)*100;
+    $('mannote').textContent='AED '+N2(m)+' per month = AED '+N2(m/sq)+' per sq ft and AED '+N2(m/cb)+' per CBM per month. '+(Math.abs(dv)<.05?'Same as the recommended price.':Math.abs(dv).toFixed(1)+'% '+(dv<0?'below':'above')+' the recommended price.');
+    if(m<flo){belowFloor=true;flag('Below the walk-away floor of '+AED(flo)+'. Owner or manager approval is required to quote this.',true)}
+    if(m*12/sh<CFG.min-1)flag('Below the minimum rent band: for the whole facility this rate would be AED '+Math.round(m*12/sh).toLocaleString('en-US')+' a year, under the AED '+CFG.min.toLocaleString('en-US')+' minimum.',true)
+  }else $('mannote').textContent='Type a rate to quote your own price. Everything below (deposit, payments, quotation) follows it.';
+  $('apprBox').hidden=!belowFloor;
   if(minTot)flag('The minimum charge of '+AED(CFG.mm)+' per contract applies. The contract total is raised to this amount.');
   if(p.s>=.999)flag('This is already the best rate available. Do not discount further.');
   if(st.plan!=='monthly'&&p.parts.plan===0)flag('The '+st.plan+' plan bonus needs a term of at least '+(st.plan==='annual'?'12':'3')+' months, so it is not applied.');
@@ -389,7 +417,7 @@ function render(){
   var tm=p.parts.term/(CFG.wt/100||1),sp=p.parts.space/((100-CFG.wt)/100||1);
   dr.innerHTML='<span class="lbl" style="margin:0">Strength of each discount lever</span>'+d('Term',tm)+d('Space',sp)+d('Payment plan',Math.min(1,p.parts.plan/.1));
   tables(st);budget(st);
-  window.__quote={lvl:LEVEL,rec:m0,totVat:tot*(1+CFG.vat/100),pp:pp,minTot:minTot,sq:sq,cb:cb,m:m,yr:yr,tot:tot,months:st.months,plan:st.plan,ask:ask,flo:flo,dep:depAmt};
+  window.__quote={manual:LEVEL==='man',belowFloor:belowFloor,manU:$('man_u').value,manV:$('man_v').value,lvl:LEVEL,rec:m0,totVat:tot*(1+CFG.vat/100),pp:pp,minTot:minTot,sq:sq,cb:cb,m:m,yr:yr,tot:tot,months:st.months,plan:st.plan,ask:ask,flo:flo,dep:depAmt};
 }
 function tables(st){
   var sq=usedSqft(),sh=Math.min(1,sq/CFG.sqft);
@@ -505,7 +533,14 @@ function addDays(s,n){var d=pdate(s);d.setDate(d.getDate()+n);return ymd(d)}
 function r2(x){return Math.round(x*100)/100}
 function todayS(){return ymd(new Date())}
 function updateCurQ(){var q=curQ&&Q[curQ];$('curq').textContent=q?('Editing saved quotation '+q.no+'. Saving or printing again updates it.'):'New quotation. It is saved and numbered when you print or save it.'}
-function setLevel(l){LEVEL=l;render()}
+function setLevel(l){
+  if(l==='man'&&!(parseFloat($('man_v').value)>0)){var q=window.__quote,u=$('man_u').value;
+    if(q)$('man_v').value=u==='sqft'?(q.rec/q.sq).toFixed(2):u==='cbm'?(q.rec/q.cb).toFixed(2):String(q.rec);
+    LEVEL=$('man_v').value?'man':'rec';render();$('man_v').focus();return}
+  LEVEL=l;render()}
+$('man_v').oninput=function(){LEVEL=parseFloat($('man_v').value)>0?'man':'rec';render()};
+$('man_u').onchange=function(){var q=window.__quote;if(LEVEL==='man'&&q){var u=$('man_u').value;$('man_v').value=u==='sqft'?(q.m/q.sq).toFixed(2):u==='cbm'?(q.m/q.cb).toFixed(2):String(q.m)}render()};
+$('man_clr').onclick=function(){$('man_v').value='';$('q_appr').value='';LEVEL='rec';render()};
 [].forEach.call(document.querySelectorAll('[data-lv]'),function(e){e.onclick=function(){setLevel(e.dataset.lv)};e.onkeydown=function(ev){if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();setLevel(e.dataset.lv)}}});
 function buildDoc(q,name,contact,ex,status){
   var T=todayS(),base=ex?ex.date:T,vd=Math.max(1,+$('q_valid').value||15);
@@ -521,7 +556,7 @@ function buildDoc(q,name,contact,ex,status){
     cust:{ctype:'Company',company:name,name:name,mob:isMail?'':contact,email:isMail?contact:''},
     goods:{desc:$('q_goods').value.trim(),flags:[]},st:st,extras:extras,est:[],insPct:'',dep:q.dep,by:me,noTier:true,notes:getNotes().join('\n'),
     lostReason:(ex&&ex.lostReason)||'',followNote:(ex&&ex.followNote)||'',
-    cq:{src:'calculator',level:q.lvl,recMonthly:q.rec,askMonthly:q.ask,floorMonthly:q.flo,monthly:q.m,months:q.months,plan:q.plan,pay:q.pp.label,
+    cq:{src:'calculator',level:q.lvl,manual:!!q.manual,manualU:q.manU||'',manualV:+q.manV||0,belowFloor:!!q.belowFloor,approvedBy:q.belowFloor?($('q_appr').value.trim()||me):'',recMonthly:q.rec,askMonthly:q.ask,floorMonthly:q.flo,monthly:q.m,months:q.months,plan:q.plan,pay:q.pp.label,
         sqft:+q.sq.toFixed(2),cbm:+q.cb.toFixed(2),total:q.tot,totalVat:Math.round(q.totVat*100)/100,vatPct:CFG.vat,deposit:q.dep,minCharge:!!q.minTot}};
 }
 async function allocate(doc){
@@ -536,6 +571,7 @@ async function saveQuote(status){
   var q=window.__quote;if(!q)throw new Error('Enter a valid space first.');
   var name=$('q_name').value.trim(),contact=$('q_contact').value.trim();
   if(!name||!contact)throw new Error('Enter the customer name and contact (phone or email).');
+  if(q.belowFloor&&!ADM&&!$('q_appr').value.trim())throw new Error('This manual rate is below the walk-away floor. Enter who approved it.');
   if(!fsdb)throw new Error('Not connected to the database.');
   var ex=curQ&&Q[curQ]?Q[curQ]:null,doc=buildDoc(q,name,contact,ex,status),ev=new Date().toISOString();
   try{
@@ -544,7 +580,7 @@ async function saveQuote(status){
   }catch(e){throw new Error(e.code==='permission-denied'?'Permission denied. The Firestore rule for the quotes collection is missing.':(e.message||e.code))}
   curQ=doc.id;Q[doc.id]=doc;updateCurQ();renderQ();return doc}
 $('qsave').onclick=async function(){try{$('copied').textContent='Saving…';var d=await saveQuote('draft');$('copied').textContent='Saved as '+d.no+'.'}catch(e){$('copied').textContent='Not saved: '+(e.message||e.code)}};
-$('qnew').onclick=function(){curQ=null;['q_name','q_contact','q_goods','q_extra'].forEach(function(i){$(i).value=''});noteOff={};renderNotes();$('q_start').value=addDays(todayS(),7);LEVEL='rec';updateCurQ();render()};
+$('qnew').onclick=function(){curQ=null;['q_name','q_contact','q_goods','q_extra'].forEach(function(i){$(i).value=''});noteOff={};renderNotes();$('q_start').value=addDays(todayS(),7);$('man_v').value='';$('q_appr').value='';LEVEL='rec';updateCurQ();render()};
 $('q_start').value=addDays(todayS(),7);
 function loadQuote(id){var q=Q[id],c=q&&q.cq;if(!c)return;curQ=id;
   if(unit!=='sqft')setUnit('sqft');
@@ -552,7 +588,7 @@ function loadQuote(id){var q=Q[id],c=q&&q.cq;if(!c)return;curQ=id;
   var whole=c.months>=1&&Math.abs(c.months-Math.round(c.months))<1e-6,u=whole?'months':'days';tunit=u;
   ['d','w','m'].forEach(function(k){$('t-'+k).setAttribute('aria-pressed',String({d:'days',w:'weeks',m:'months'}[k]===u))});
   chips();var v=whole?Math.round(c.months):Math.round(c.months*30);$('termN').value=v;$('term').max=TU[u].max;$('term').value=Math.min(v,TU[u].max);
-  $('plan').value=c.plan;LEVEL=c.level||'rec';
+  $('plan').value=c.plan;LEVEL=c.level||'rec';$('man_u').value=c.manualU||'sqft';$('man_v').value=c.manual&&c.manualV?c.manualV:'';$('q_appr').value=c.approvedBy||'';if(c.manual&&c.manualV)LEVEL='man';
   $('q_name').value=(q.cust&&(q.cust.company||q.cust.name))||'';$('q_contact').value=(q.cust&&(q.cust.email||q.cust.mob))||'';$('q_goods').value=(q.goods&&q.goods.desc)||'';
   if(q.st&&q.st.start)$('q_start').value=q.st.start;
   var nl=String(q.notes||'').split('\n').map(function(x){return x.trim()}).filter(Boolean),std=noteLines();noteOff={};std.forEach(function(t){if(nl.indexOf(t)<0)noteOff[t]=true});$('q_extra').value=nl.filter(function(t){return std.indexOf(t)<0}).join('\n');renderNotes();
@@ -598,10 +634,10 @@ function renderQ(){
     $('e_lost').value=q.lostReason||'';$('e_fu').value=q.followUp||'';$('e_note').value=q.followNote||'';
     $('e_save').onclick=function(){saveTrack(q.id)};if($('e_load'))$('e_load').onclick=function(){loadQuote(q.id)}}}
   // win rate by price level
-  var lv={ask:[0,0,0],rec:[0,0,0],flo:[0,0,0]};
+  var lv={ask:[0,0,0],rec:[0,0,0],flo:[0,0,0],man:[0,0,0]};
   all.forEach(function(q){if(!q.cq||!lv[q.cq.level])return;var s=qStat(q),a=lv[q.cq.level];if(s==='accepted'||s==='converted')a[1]++;else if(s==='declined'||s==='expired')a[2]++;else a[0]++});
   var t='<h2 style="margin:6px 0 8px">Which price wins?</h2><div class="tbl"><table><tr><th>Price quoted</th><th>Open</th><th>Won</th><th>Lost</th><th>Win rate</th></tr>';
-  ['ask','rec','flo'].forEach(function(l){var a=lv[l],d=a[1]+a[2];t+='<tr><td>'+levelName(l)+'</td><td>'+a[0]+'</td><td>'+a[1]+'</td><td>'+a[2]+'</td><td>'+(d?Math.round(a[1]/d*100)+'%':'–')+'</td></tr>'});
+  ['ask','rec','flo','man'].forEach(function(l){var a=lv[l],d=a[1]+a[2];t+='<tr><td>'+levelName(l)+'</td><td>'+a[0]+'</td><td>'+a[1]+'</td><td>'+a[2]+'</td><td>'+(d?Math.round(a[1]/d*100)+'%':'–')+'</td></tr>'});
   $('qlv').innerHTML=t+'</table></div>';
 }
 async function saveTrack(id){var q=Q[id];if(!q)return;var st=$('e_st').value,ev=[];
