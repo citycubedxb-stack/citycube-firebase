@@ -59,8 +59,8 @@ table{width:100%;border-collapse:collapse;background:var(--card)}th,td{padding:8
 .duebox .ok{color:#1a7f3c;font-weight:700}.duebox .bad{color:#b3261e;font-weight:700}.duebox .mut{color:var(--mut,#5b6b82);font-size:12px}
 .duebox button{margin-top:6px;padding:4px 10px;font-size:12px}
 </style></head><body>
-<header><img id="lg" alt="CityCube Warehousing"><div><h1>Storage Manager</h1><small>Inbound • Storage • Outbound • Tax Invoice • v29 Firebase</small><small id="sy" style="font-weight:700"></small></div>
-<nav><button id="t1" class="on">New Entry</button><button id="t2">Records (<span id="cnt">0</span>)</button><button id="t4">Layout</button><button id="t5" style="display:none">Collections</button><button id="t3">Settings</button><button id="tq" title="Open the quote calculator in a new tab">🧮 Quote calculator</button><button id="sv" hidden>⬇ Save last print</button></nav></header>
+<header><img id="lg" alt="CityCube Warehousing"><div><h1>Storage Manager</h1><small>Inbound • Storage • Outbound • Tax Invoice • v31 Firebase</small><small id="sy" style="font-weight:700"></small></div>
+<nav><button id="t1" class="on">New Entry</button><button id="t2">Records (<span id="cnt">0</span>)</button><button id="t6" title="Quotations from the calculator – convert an accepted one into an intake">📋 Quotes (<span id="qcn">0</span>)</button><button id="t4">Layout</button><button id="t5" style="display:none">Collections</button><button id="t3">Settings</button><button id="tq" title="Open the quote calculator in a new tab">🧮 Quote calculator</button><button id="sv" hidden>⬇ Save last print</button></nav></header>
 <main>
 <section id="v1"><form onsubmit="return false">
 <fieldset><legend>Customer</legend><div class="g">
@@ -115,6 +115,12 @@ table{width:100%;border-collapse:collapse;background:var(--card)}th,td{padding:8
 <div class="tw"><table><thead><tr><th>ID</th><th>Name</th><th>Mobile</th><th>Location</th><th>Size</th><th>In</th><th>Out</th><th>Storage</th><th>Status</th><th>Invoice</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 </section>
 
+<section id="v6" hidden>
+<div class="st" id="qst"></div>
+<div class="bar" style="position:static"><input id="qs" placeholder="Search quote no., customer, mobile, goods…" style="max-width:300px"><select id="qf" style="max-width:230px"><option value="open">Open (draft / sent / accepted)</option><option value="acc">Accepted – ready for intake</option><option value="conv">Converted to intake</option><option value="lost">Declined / expired / replaced</option><option value="all">All quotations</option></select><button class="btn s" id="qnew">🧮 New quote (calculator)</button></div>
+<div class="tw"><table><thead><tr><th>Quote</th><th>Date</th><th>Customer</th><th>Space</th><th>Term</th><th>Rate</th><th>Total (excl. VAT)</th><th>Deposit</th><th>Valid until</th><th>Status</th><th></th></tr></thead><tbody id="qrows"></tbody></table></div>
+<p class="mut" style="margin-top:8px">Quotes are made and saved in the calculator. When the customer accepts, press <b>➜ Intake</b>: the customer, space, term, rate, deposit and extra charges fill the New Entry form. Add the ID details, save, then print the intake form + agreement. Saving marks the quotation <b>converted</b>.</p>
+</section>
 <section id="v4" hidden>
 <div class="st" id="lst"></div>
 <div class="bar" style="position:static"><button class="btn" id="la">⚡ Auto-allocate unplaced</button><button class="btn s" id="lr">♻ Repack all (preview)</button><button class="btn o" id="lun">↶ Undo</button><button class="btn o" id="lrl">↻ Reload shared layout</button><b id="lsy" style="font-size:12px"></b><label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--tx)"><input type="checkbox" id="lpm" checked style="width:auto;margin:0">Prefer mezzanine for low goods</label><label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--tx)"><input type="checkbox" id="lau" checked style="width:auto;margin:0">Auto-allocate on save</label><label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--tx)"><input type="checkbox" id="lpv" style="width:auto;margin:0">Pallet view</label><input id="lq" placeholder="Find customer…" style="max-width:170px"></div>
@@ -176,7 +182,7 @@ function calc(){const r={...ex};F.forEach(k=>r[k]=$(k).value);const t=tot(r),p=p
 function collect(){const r={...ex};F.forEach(k=>r[k]=$(k).value.trim());r.flags=FLAGS.filter(f=>$(f[0]).checked).map(f=>f[1]).join(", ");Object.assign(r,calc());r.idImg=id64;r.gImgs=gp;r.ht=$("ht").value.trim();r.saved=new Date().toISOString();return r}
 function thumbs(){$("idth").innerHTML=id64?`<div><img src="${id64}"><b data-k="i">×</b></div>`:"";$("gth").innerHTML=gp.map((s,i)=>`<div><img src="${s}"><b data-k="g" data-i="${i}">×</b></div>`).join("")}
 document.addEventListener("click",e=>{const b=e.target.closest("b[data-k]");if(!b)return;if(b.dataset.k=="i")id64="";else gp.splice(+b.dataset.i,1);thumbs()});
-function fill(r){F.forEach(k=>$(k).value=r[k]||"");$("ht").value=r.ht||"";FLAGS.forEach(f=>$(f[0]).checked=(r.flags||"").includes(f[1]));ex={};["outDone","oDesc","oAmt","disc","invNo","invDate","invTotal","bills","billedTo","moves","idTh","idLink","gTh","gLinks","cs","depPaid"].forEach(k=>{if(r[k]!==undefined)ex[k]=r[k]});id64=r.idImg||"";gp=[...(r.gImgs||[])];thumbs();$("ql").textContent=$("basis").value;calc()}
+function fill(r){F.forEach(k=>$(k).value=r[k]||"");$("ht").value=r.ht||"";FLAGS.forEach(f=>$(f[0]).checked=(r.flags||"").includes(f[1]));ex={};["outDone","oDesc","oAmt","disc","invNo","invDate","invTotal","bills","billedTo","moves","idTh","idLink","gTh","gLinks","cs","depPaid","quoteId","quoteNo"].forEach(k=>{if(r[k]!==undefined)ex[k]=r[k]});id64=r.idImg||"";gp=[...(r.gImgs||[])];thumbs();$("ql").textContent=$("basis").value;calc()}
 function blank(){fill({});$("edate").value=today();$("cid").value=nextId();$("idpic").value="";$("gpic").value="";$("cycle").value="Monthly"}
 function shrink(file,mx,cb){const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,mx/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*s;c.height=im.height*s;c.getContext("2d").drawImage(im,0,0,c.width,c.height);cb(c.toDataURL("image/jpeg",.6))};im.src=rd.result};rd.readAsDataURL(file)}
 $("idpic").onchange=e=>e.target.files[0]&&shrink(e.target.files[0],700,d=>{id64=d;thumbs()});
@@ -197,7 +203,7 @@ async function persist(r){const i=recs.findIndex(x=>x.cid==r.cid);if(i>=0)recs[i
  if(db){try{await db.collection("records").doc(r.cid).set(r)}catch(e){toast("Storage error: "+(e.message||e.code));return false}}else{try{localStorage.setItem("cc_recs",JSON.stringify(recs))}catch(e){toast("Browser storage full – export CSV");return false}}
  render();return true}
 async function save(){if(!valid())return null;const r=collect();if(!recs.some(x=>x.cid==r.cid)&&recs.some(x=>x.cid==r.cid))r.cid=nextId();
- if(await persist(r)){toast((+r.dep>(+r.depPaid||0)+0.004)?"Saved ✔ – deposit AED "+n2(r.dep)+" agreed but NOT received yet (use Receive payment → Security deposit)":"Saved ✔",(+r.dep>(+r.depPaid||0)+0.004)?7000:2500);autoOnSave(r);push([r]);return r}return null}
+ if(await persist(r)){toast((+r.dep>(+r.depPaid||0)+0.004)?"Saved ✔ – deposit AED "+n2(r.dep)+" agreed but NOT received yet (use Receive payment → Security deposit)":"Saved ✔",(+r.dep>(+r.depPaid||0)+0.004)?7000:2500);autoOnSave(r);push([r]);qConv(r);return r}return null}
 $("save").onclick=save;$("new").onclick=blank;
 function head(title,rt){return`<div class=hd><img src="${LOGO}"><div class=co><b>${esc(S.co)}</b><br>${esc(S.addr)}<br>${esc(S.ph)} ${esc(S.em)}${S.trn?"<br>TRN: "+esc(S.trn):""}</div><div class=rt>${rt}</div></div><h2>${title}</h2>`}
 const row=(a,b,c,d)=>`<tr><td class=k>${a}</td><td>${esc(b)}</td><td class=k>${c}</td><td>${esc(d)}</td></tr>`;
@@ -1364,8 +1370,8 @@ const SK=["co","trn","addr","ph","em","vat","pre","bank","foot","hook","key","ba
 function sfill(){if(/overleaf/i.test(S.foot||""))S.foot="Goods are stored subject to the terms of the Storage Services Agreement (intake agreement) signed with the Company.";SK.forEach(k=>$("s_"+k).value=S[k]??"")}
 $("ss").onclick=async()=>{SK.forEach(k=>S[k]=$("s_"+k).value.trim());try{if(db)await db.doc("settings/main").set(S);else localStorage.setItem("cc_set",JSON.stringify(S));toast("Settings saved");pushSet();applyLock()}catch(e){toast("Could not save settings")}calc()};
 $("st").onclick=()=>{SK.forEach(k=>S[k]=$("s_"+k).value.trim());push([{cid:"TEST-000",name:"Test row - delete me",status:"Test"}])};
-function tab(n){[1,2,3,4,5].forEach(i=>{$("v"+i).hidden=n!=i;$("t"+i).className=n==i?"on":""})}
-$("t1").onclick=()=>tab(1);$("t2").onclick=()=>{render();tab(2);loadRemote()};$("t4").onclick=()=>{renderLay();tab(4);loadLay()};$("t3").onclick=()=>{sfill();tab(3)};
+function tab(n){[1,2,3,4,5,6].forEach(i=>{$("v"+i).hidden=n!=i;$("t"+i).className=n==i?"on":""})}
+$("t1").onclick=()=>tab(1);$("t2").onclick=()=>{render();tab(2);loadRemote()};$("t4").onclick=()=>{renderLay();tab(4);loadLay()};$("t3").onclick=()=>{sfill();tab(3)};$("t6").onclick=()=>{qRender();tab(6)};
 try{recs=JSON.parse(localStorage.getItem("cc_recs")||"[]");Object.assign(S,JSON.parse(localStorage.getItem("cc_set")||"{}"))}catch(e){}
 blank();render();sfill();applyLock();loadSet().then(loadRemote).then(loadLay).then(openQ);setInterval(()=>{if(!$("v2").hidden)loadRemote()},30000);setInterval(()=>{if(!$("v4").hidden)loadLay()},10000);
 (async()=>{try{db=await claude.use("db");dl=await claude.use("downloads");
@@ -1399,6 +1405,7 @@ function startFB(u){me=u.email||"";const o=$("fbov");if(o)o.style.display="none"
  lst(fs.collection("records").where("outDone","==",0),mA);
  lst(fs.collection("records").where("invDate",">=",addDays(today(),-180)),mC);
  fs.doc("settings/main").onSnapshot(d=>{if(d.exists){const s=d.data();SHK.forEach(k=>{if(s[k]!==undefined)S[k]=s[k]});sfill();calc()}});
+ fs.collection("quotes").onSnapshot(sn=>{QS={};sn.docs.forEach(d=>QS[d.id]={...d.data(),id:d.id});QERR="";qBadge();if(!$("v6").hidden)qRender()},e=>{QERR=e.code=="permission-denied"?"No permission to read quotations – check the Firestore rule for the quotes collection.":e.message;if(!$("v6").hidden)qRender()});
  fs.doc("layout/main").onSnapshot(d=>{if(d.metadata.hasPendingWrites||prev)return;if(d.exists)PL=d.data().pl||[];lsy(true,"live "+new Date().toLocaleTimeString());if(!$("v4").hidden)renderLay()});
  sy(true,"signed in as "+me);applyLock()}
 const thumb=s=>new Promise(ok=>{const im=new Image();im.onload=()=>{const k=Math.min(1,150/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.max(1,im.width*k);c.height=Math.max(1,im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.5))};im.onerror=()=>ok("");im.src=s});
@@ -1624,6 +1631,58 @@ function quoteModal(){$("mdc").innerHTML=`<h3 style="margin-top:0;color:var(--nv
  $("mdc").oninput=go;$("mdc").onchange=go;go();
  $("qc").onclick=async()=>{try{await navigator.clipboard.writeText(txt);toast("Quote copied – paste into WhatsApp or email")}catch(e){prompt("Copy this quote:",txt)}};$("qx").onclick=()=>{$("md").style.display="none";$("mdc").onchange=null}}
 $("qq").onclick=quoteModal;
+/* ================= QUOTATIONS in the Storage Manager (read-only list + convert to intake) ================= */
+let QS={},QERR="";
+const q2r=x=>Math.round((+x||0)*100)/100;
+const qOpenSt=["draft","sent","accepted"];
+function qStat(q){return(q.status=="sent"||q.status=="draft")&&q.validUntil&&q.validUntil<today()?"expired":(q.status||"draft")}
+function qInfo(q){const st=q.st||{},qty=+st.qty||0,rate=+st.rate||0,mo=+st.months||0,cy=st.cycle||"Monthly";
+ const n=cy=="Daily"?Math.max(1,Math.round(mo*30)):cy=="Annually"?Math.max(1,Math.ceil(mo/12)):Math.max(1,Math.ceil(mo));
+ const unit=cy=="Daily"?"day":cy=="Annually"?"year":"month",stor=q2r(q2r(qty*rate)*n),ex=q.extras||[];
+ const inn=ex.filter(x=>(x.when||"in")=="in"),oth=ex.filter(x=>(x.when||"in")!="in"),amt=x=>q2r((+x.qty||1)*(+x.rate||0));
+ const oAmt=q2r(inn.reduce((a,x)=>a+amt(x),0));
+ return{n,unit,cy,qty,rate,per:q2r(qty*rate),stor,oAmt,oDesc:inn.map(x=>x.desc).filter(Boolean).join("; "),oth,total:q.cq&&q.cq.total!=null?+q.cq.total:q2r(stor+oAmt),stat:qStat(q),
+  term:n+" "+unit+(n==1?"":"s")}}
+const qName=q=>{const c=q.cust||{};return c.company||c.name||""};
+function qBadge(){$("qcn").textContent=Object.values(QS).filter(q=>qOpenSt.includes(qStat(q))).length}
+function qRender(){qBadge();const f=$("qf").value,t=$("qs").value.toLowerCase();let all=Object.values(QS).sort((a,b)=>String(b.no||b.date).localeCompare(String(a.no||a.date)));
+ const row=q=>({q,I:qInfo(q)}),L=all.map(row);
+ const open=L.filter(x=>qOpenSt.includes(x.I.stat)),acc=L.filter(x=>x.I.stat=="accepted"),cv=L.filter(x=>x.I.stat=="converted");
+ $("qst").innerHTML=`<div>Open quotes<b>${open.length}</b></div><div>Open value (AED, excl. VAT)<b>${open.reduce((a,x)=>a+x.I.total,0).toFixed(0)}</b></div><div>Accepted – awaiting intake<b>${acc.length}</b></div><div>Converted to intake<b>${cv.length}</b></div>`;
+ const m={open:x=>qOpenSt.includes(x.I.stat),acc:x=>x.I.stat=="accepted",conv:x=>x.I.stat=="converted",lost:x=>["declined","expired","superseded"].includes(x.I.stat),all:()=>true}[f]||(()=>true);
+ const rows=L.filter(m).filter(x=>!t||[x.q.no,qName(x.q),(x.q.cust||{}).mob,(x.q.cust||{}).email,(x.q.goods||{}).desc].join(" ").toLowerCase().includes(t));
+ $("qrows").innerHTML=QERR?`<tr><td colspan=11 style="color:var(--wr)">${esc(QERR)}</td></tr>`:rows.map(({q,I})=>{const c=q.cust||{},s=I.stat,i=esc(q.id),ok=["converted","accepted"].includes(s);
+  const can=!["converted","declined","superseded"].includes(s);
+  return`<tr><td><b>${esc(q.no||q.id)}</b></td><td>${esc(q.date||"")}</td><td>${esc(qName(q))}<br><span class="mut">${esc(c.mob||c.email||"")}</span></td><td>${esc((q.st||{}).qty)} ${esc((q.st||{}).basis||"")}</td><td>${esc(I.term)}</td><td>AED ${n2(I.per)} / ${I.unit}</td><td>${n2(I.total)}</td><td>${q.dep?n2(q.dep):"–"}</td><td>${esc(q.validUntil||"–")}</td><td><span class="tag ${ok?"ok":["declined","expired"].includes(s)?"od":""}">${esc(s)}</span>${q.convertedTo?`<br><span class="mut">${esc(q.convertedTo)}</span>`:""}</td>
+  <td style="white-space:nowrap">${can?`<button class="btn" data-a=c data-i="${i}">➜ Intake</button> `:""}${s=="converted"&&q.convertedTo?`<button class="btn o" data-a=o data-i="${i}">Open record</button> `:""}<button class="btn o" data-a=v data-i="${i}">View</button>${can&&s!="accepted"?` <button class="btn o" data-a=a data-i="${i}">✔ Accepted</button>`:""}${can?` <button class="btn o" data-a=l data-i="${i}">✖ Lost</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=11>No quotations here yet. Make one with the calculator and press Save.</td></tr>`}
+function qSet(q,status,ev,extra){const at=new Date().toISOString();return fs.doc("quotes/"+q.id).update({status,...(extra||{}),log:(q.log||[]).concat([{at,by:me,ev}])}).catch(e=>toast("Could not update the quotation: "+e.message,7000))}
+function qView(q){const I=qInfo(q),c=q.cust||{},cq=q.cq||{},tr=(a,b)=>b?`<tr><td class=k>${a}</td><td>${esc(b)}</td></tr>`:"";
+ $("mdc").innerHTML=`<h3 style="margin-top:0;color:var(--nv)">${esc(q.no||q.id)} <span class="tag">${esc(I.stat)}</span></h3><table class="qv" style="width:100%;font-size:13px">${tr("Customer",qName(q))}${tr("Contact",[c.mob,c.email].filter(Boolean).join(" / "))}${tr("Goods",(q.goods||{}).desc)}${tr("Space",I.qty+" "+((q.st||{}).basis||""))}${tr("Term",I.term+(q.st&&q.st.start?" from "+q.st.start:""))}${tr("Rate","AED "+n2(I.per)+" per "+I.unit+" (AED "+(+I.rate).toString()+" per "+((q.st||{}).basis||"unit")+")")}${tr("Storage",("AED "+n2(I.stor)))}${I.oAmt?tr("Other charges at intake","AED "+n2(I.oAmt)+" – "+I.oDesc):""}${tr("Total (excl. VAT)","AED "+n2(I.total))}${tr("Security deposit",q.dep?"AED "+n2(q.dep):"")}${tr("Payment",cq.pay)}${tr("Valid until",q.validUntil)}${tr("Price level",cq.level?cq.level+(cq.manual?" (manual)":""):"")}${cq.belowFloor?tr("Below floor – approved by",cq.approvedBy):""}${tr("Prepared by",q.by)}</table>
+ ${q.notes?`<p style="margin:10px 0 2px"><b>Additional information</b></p><div style="white-space:pre-wrap;font-size:12px">${esc(q.notes)}</div>`:""}
+ ${(q.log||[]).length?`<p style="margin:10px 0 2px"><b>History</b></p><div style="font-size:11px" class="mut">${q.log.slice(-8).map(l=>esc((l.at||"").slice(0,16).replace("T"," "))+" – "+esc(l.by||"")+": "+esc(l.ev||"")).join("<br>")}</div>`:""}
+ <div class=bar style="position:static"><button class="btn o" id="qvx">Close</button></div>`;$("md").style.display="flex";$("qvx").onclick=()=>$("md").style.display="none"}
+function qIntake(q){const I=qInfo(q),st=q.st||{},c=q.cust||{};
+ if(q.status=="converted"&&q.convertedTo&&!confirm("This quotation was already converted to "+q.convertedTo+". Start another intake from it?"))return;
+ if(I.stat=="expired"&&!confirm("This quotation expired on "+q.validUntil+". Rates may have changed. Continue anyway?"))return;
+ const din=st.start&&st.start>today()?st.start:today(),days=I.cy=="Daily"?I.n:I.cy=="Annually"?I.n*365:I.n*30,dout=addDays(din,days-1);
+ const rem=["Quotation "+(q.no||q.id)+" – "+I.term+" at AED "+n2(I.per)+" per "+I.unit+((q.cq||{}).pay?"; payment: "+q.cq.pay:"")+(c.company&&c.name&&c.name!=c.company?"; contact: "+c.name:"")+(I.oth.length?"; other quoted charges (not auto-added): "+I.oth.map(x=>(x.desc||"")+" "+n2((+x.qty||1)*(+x.rate||0))).join(", "):"")+(q.notes?". Additional terms: "+String(q.notes).split(/\n+/).filter(Boolean).join(" • "):"")].join("");
+ const r={cid:nextId(),edate:today(),name:qName(q),ctype:c.ctype=="Company"?"Company":"Individual",mob:c.mob||"",email:c.email||"",din,dout,basis:st.basis||"SQF",qty:st.qty||"",cycle:I.cy,rate:+st.rate||"",dep:q.dep||"",desc:(q.goods||{}).desc||"",flags:((q.goods||{}).flags||[]).join(", "),rem,quoteId:q.id,quoteNo:q.no||""};
+ if(I.oAmt){r.oAmt=I.oAmt;r.oDesc=I.oDesc||"Other charges"}
+ const dg=x=>String(x||"").replace(/\D/g,"").slice(-9),nm=r.name.trim().toLowerCase();
+ const o=recs.find(x=>(dg(r.mob).length>=7&&dg(x.mob)==dg(r.mob))||(nm&&String(x.name||"").trim().toLowerCase()==nm));
+ if(o){["ctype","idtype","idno","idexp","trn","addr","mob2","auth","authid"].forEach(k=>{if(o[k])r[k]=o[k]});if(!r.mob)r.mob=o.mob||"";if(!r.email)r.email=o.email||"";r.idImg=o.idImg||""}
+ fill(r);tab(1);
+ const miss=[["idno","ID number"],["mob","Mobile"]].find(x=>!$(x[0]).value.trim());if(miss)$(miss[0]).focus();
+ toast("Quotation "+(q.no||"")+" loaded"+(o?" – returning customer details filled from "+o.cid:"")+". "+(miss?"Enter the "+miss[1]+", check the details and save.":"Check the details and save."),9000)}
+function qConv(r){if(!r.quoteId||!fs)return;const q=QS[r.quoteId];if(!q||(q.status=="converted"&&q.convertedTo==r.cid))return;const at=new Date().toISOString();
+ qSet(q,"converted","Converted to storage intake "+r.cid,{convertedTo:r.cid,convertedAt:at}).then(()=>toast("Quotation "+(q.no||"")+" marked converted",2500))}
+$("qs").oninput=qRender;$("qf").onchange=qRender;$("qnew").onclick=()=>window.open("calculator.html","_blank");
+$("qrows").onclick=e=>{const b=e.target.closest("button");if(!b)return;const q=QS[b.dataset.i];if(!q)return;const a=b.dataset.a;
+ if(a=="c")qIntake(q);else if(a=="v")qView(q);
+ else if(a=="o"){const r=recs.find(x=>x.cid==q.convertedTo);if(r){fill(r);tab(1)}else toast("Record "+q.convertedTo+" is not in the current list (closed long ago?)",5000)}
+ else if(a=="a")qSet(q,"accepted","Marked accepted in Storage Manager").then(()=>toast("Marked accepted",1800));
+ else if(a=="l"){const why=prompt("Why was "+(q.no||"this quote")+" lost? (price, space, went elsewhere, no reply…)");if(why===null)return;qSet(q,"declined","Marked lost in Storage Manager: "+why,{lostReason:why}).then(()=>toast("Marked lost",1800))}};
+
 $("tq").onclick=()=>window.open("calculator.html","_blank");
 $("del").onclick=async()=>{const c=$("cid").value,r=recs.find(x=>x.cid==c);if(!adm||!fs)return toast("Only an admin can delete records");if(!r)return toast("Save the record first – nothing to delete");
  const warn=(r.invNo?"\n\nThis customer already has tax invoice "+r.invNo+". Invoices and receipts are kept in the accounts history and are NOT deleted.":"")+"\n\nThis cannot be undone.";
