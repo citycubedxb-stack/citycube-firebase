@@ -219,6 +219,7 @@ td.qed{white-space:normal;text-align:left;background:var(--bg)}
         <div class="set" style="margin:0">
           <div><label for="q_name">Customer / company</label><input type="text" id="q_name" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 10px"></div>
           <div><label for="q_contact">Contact (phone / email)</label><input type="text" id="q_contact" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 10px"></div>
+          <div><label for="q_space">Space type</label><select id="q_space" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 10px;color:inherit;font:inherit"><option value="Shared">Shared warehouse space</option><option value="Dedicated">Dedicated space (reserved for this customer)</option></select></div>
           <div><label for="q_goods">Goods to be stored</label><input type="text" id="q_goods" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 10px"></div>
           <div><label for="q_valid">Valid for (days)</label><input type="number" id="q_valid" min="1" step="1" value="15"></div>
           <div><label for="q_start">Expected move-in date</label><input type="date" id="q_start" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 10px"></div>
@@ -495,7 +496,7 @@ $('pdf').onclick=async function(){
   var sqTxt=Math.round(q.sq).toLocaleString('en-US')+' sq ft ('+q.cb.toFixed(1)+' CBM)';
   var h='<div class="qh"><div><img src="'+LOGO+'" alt="CityCube"></div><div class="qr"><h1>QUOTATION</h1><b>'+esc(no)+'</b><br>Date: '+fdate(now)+'<br>Valid until: '+fdate(until)+'</div></div>'+
   '<p style="margin:10px 0 0"><b>CityCube Warehousing &amp; Storage Management &amp; Operations LLC</b><br>'+esc(SM.addr||'Dubai, UAE')+' · '+esc(SM.ph||'+971 50 566 2477')+(SM.em?' · '+esc(SM.em):'')+' · citycubedxb.ae'+(SM.trn?'<br>TRN: '+esc(SM.trn):'')+'</p>'+
-  '<table><tr><th style="width:26%">Prepared for</th><td>'+esc($('q_name').value||'–')+'</td></tr><tr><th>Contact</th><td>'+esc($('q_contact').value||'–')+'</td></tr><tr><th>Goods to be stored</th><td>'+esc($('q_goods').value||'–')+'</td></tr></table>'+
+  '<table><tr><th style="width:26%">Prepared for</th><td>'+esc($('q_name').value||'–')+'</td></tr><tr><th>Contact</th><td>'+esc($('q_contact').value||'–')+'</td></tr><tr><th>Goods to be stored</th><td>'+esc($('q_goods').value||'–')+'</td></tr>'+($('q_space').value==='Dedicated'?'<tr><th>Space type</th><td>Dedicated space – reserved for your exclusive use; no pallet details required</td></tr>':'')+'</table>'+
   '<table><tr><th>Description</th><th class="n">Rate</th><th class="n">Amount (AED)</th></tr>'+
   '<tr><td>Warehouse storage space: '+sqTxt+'<br>Term: '+fmtT(q.months)+' · Payment: '+planTxt+'</td><td class="n">'+(q.minTot?'Minimum contract charge':'AED '+N2(q.m)+' / month<br>AED '+N2(q.m/q.sq)+' / sq ft / month')+'</td><td class="n">'+N2(sub)+'</td></tr>'+
   (q.minTot?'<tr><td colspan="2" class="n">Includes minimum contract charge of AED '+N2(CFG.mm)+'</td><td class="n"></td></tr>':'')+'<tr><td colspan="2" class="n">VAT '+CFG.vat+'%</td><td class="n">'+N2(vat)+'</td></tr>'+
@@ -554,10 +555,10 @@ function buildDoc(q,name,contact,ex,status){
   var keepSt=ex&&['accepted','converted','declined','superseded'].indexOf(ex.status)>-1;
   return {id:ex?ex.id:'',no:ex?ex.no:'',status:keepSt?ex.status:status,date:base,validUntil:addDays(base,vd),followUp:(ex&&ex.followUp)||addDays(T,3),
     cust:{ctype:'Company',company:name,name:name,mob:isMail?'':contact,email:isMail?contact:''},
-    goods:{desc:$('q_goods').value.trim(),flags:[]},st:st,extras:extras,est:[],insPct:'',dep:q.dep,by:me,noTier:true,notes:getNotes().join('\n'),
+    goods:{desc:$('q_goods').value.trim(),flags:[],space:$('q_space').value},st:st,extras:extras,est:[],insPct:'',dep:q.dep,by:me,noTier:true,notes:getNotes().join('\n'),
     lostReason:(ex&&ex.lostReason)||'',followNote:(ex&&ex.followNote)||'',
     cq:{src:'calculator',level:q.lvl,manual:!!q.manual,manualU:q.manU||'',manualV:+q.manV||0,belowFloor:!!q.belowFloor,approvedBy:q.belowFloor?($('q_appr').value.trim()||me):'',recMonthly:q.rec,askMonthly:q.ask,floorMonthly:q.flo,monthly:q.m,months:q.months,plan:q.plan,pay:q.pp.label,
-        sqft:+q.sq.toFixed(2),cbm:+q.cb.toFixed(2),total:q.tot,totalVat:Math.round(q.totVat*100)/100,vatPct:CFG.vat,deposit:q.dep,minCharge:!!q.minTot}};
+        sqft:+q.sq.toFixed(2),cbm:+q.cb.toFixed(2),total:q.tot,totalVat:Math.round(q.totVat*100)/100,vatPct:CFG.vat,deposit:q.dep,minCharge:!!q.minTot,spaceType:$('q_space').value}};
 }
 async function allocate(doc){
   var p='QT-'+doc.date.slice(0,4)+'-',mx=0;
@@ -580,7 +581,7 @@ async function saveQuote(status){
   }catch(e){throw new Error(e.code==='permission-denied'?'Permission denied. The Firestore rule for the quotes collection is missing.':(e.message||e.code))}
   curQ=doc.id;Q[doc.id]=doc;updateCurQ();renderQ();return doc}
 $('qsave').onclick=async function(){try{$('copied').textContent='Saving…';var d=await saveQuote('draft');$('copied').textContent='Saved as '+d.no+'.'}catch(e){$('copied').textContent='Not saved: '+(e.message||e.code)}};
-$('qnew').onclick=function(){curQ=null;['q_name','q_contact','q_goods','q_extra'].forEach(function(i){$(i).value=''});noteOff={};renderNotes();$('q_start').value=addDays(todayS(),7);$('man_v').value='';$('q_appr').value='';LEVEL='rec';updateCurQ();render()};
+$('qnew').onclick=function(){curQ=null;['q_name','q_contact','q_goods','q_extra'].forEach(function(i){$(i).value=''});$('q_space').value='Shared';noteOff={};renderNotes();$('q_start').value=addDays(todayS(),7);$('man_v').value='';$('q_appr').value='';LEVEL='rec';updateCurQ();render()};
 $('q_start').value=addDays(todayS(),7);
 function loadQuote(id){var q=Q[id],c=q&&q.cq;if(!c)return;curQ=id;
   if(unit!=='sqft')setUnit('sqft');
@@ -589,7 +590,7 @@ function loadQuote(id){var q=Q[id],c=q&&q.cq;if(!c)return;curQ=id;
   ['d','w','m'].forEach(function(k){$('t-'+k).setAttribute('aria-pressed',String({d:'days',w:'weeks',m:'months'}[k]===u))});
   chips();var v=whole?Math.round(c.months):Math.round(c.months*30);$('termN').value=v;$('term').max=TU[u].max;$('term').value=Math.min(v,TU[u].max);
   $('plan').value=c.plan;LEVEL=c.level||'rec';$('man_u').value=c.manualU||'sqft';$('man_v').value=c.manual&&c.manualV?c.manualV:'';$('q_appr').value=c.approvedBy||'';if(c.manual&&c.manualV)LEVEL='man';
-  $('q_name').value=(q.cust&&(q.cust.company||q.cust.name))||'';$('q_contact').value=(q.cust&&(q.cust.email||q.cust.mob))||'';$('q_goods').value=(q.goods&&q.goods.desc)||'';
+  $('q_name').value=(q.cust&&(q.cust.company||q.cust.name))||'';$('q_contact').value=(q.cust&&(q.cust.email||q.cust.mob))||'';$('q_goods').value=(q.goods&&q.goods.desc)||'';$('q_space').value=(q.cq&&q.cq.spaceType)||(q.goods&&q.goods.space)||'Shared';
   if(q.st&&q.st.start)$('q_start').value=q.st.start;
   var nl=String(q.notes||'').split('\n').map(function(x){return x.trim()}).filter(Boolean),std=noteLines();noteOff={};std.forEach(function(t){if(nl.indexOf(t)<0)noteOff[t]=true});$('q_extra').value=nl.filter(function(t){return std.indexOf(t)<0}).join('\n');renderNotes();
   updateCurQ();render();window.scrollTo({top:0,behavior:'smooth'})}
