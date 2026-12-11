@@ -59,7 +59,7 @@ table{width:100%;border-collapse:collapse;background:var(--card)}th,td{padding:8
 .duebox .ok{color:#1a7f3c;font-weight:700}.duebox .bad{color:#b3261e;font-weight:700}.duebox .mut{color:var(--mut,#5b6b82);font-size:12px}
 .duebox button{margin-top:6px;padding:4px 10px;font-size:12px}
 </style></head><body>
-<header><img id="lg" alt="CityCube Warehousing"><div><h1>Storage Manager</h1><small>Inbound • Storage • Outbound • Tax Invoice • v34 Firebase</small><small id="sy" style="font-weight:700"></small></div>
+<header><img id="lg" alt="CityCube Warehousing"><div><h1>Storage Manager</h1><small>Inbound • Storage • Outbound • Tax Invoice • v35 Firebase</small><small id="sy" style="font-weight:700"></small></div>
 <nav><button id="t1" class="on">New Entry</button><button id="t2">Records (<span id="cnt">0</span>)</button><button id="t6" title="Quotations from the calculator – convert an accepted one into an intake">📋 Quotes (<span id="qcn">0</span>)</button><button id="t4">Layout</button><button id="t5" style="display:none">Collections</button><button id="t3">Settings</button><button id="tq" title="Open the quote calculator in a new tab">🧮 Quote calculator</button><button id="sv" hidden>⬇ Save last print</button></nav></header>
 <main>
 <section id="v1"><form onsubmit="return false">
@@ -165,7 +165,7 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 function toast(m,ms){const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t.h);t.h=setTimeout(()=>t.style.display="none",ms||3200)}
 function nextId(){const d=new Date(),p=x=>String(x).padStart(2,"0");return"CC-"+String(d.getFullYear()).slice(2)+p(d.getMonth()+1)+p(d.getDate())+"-"+Math.random().toString(36).slice(2,6).toUpperCase()}
 function nextInv(){let m=0;recs.forEach(r=>{const n=parseInt(String(r.invNo||"").replace(/\D/g,""))||0;if(n>m)m=n});return S.pre+String(m+1).padStart(5,"0")}
-function per(r){const a=r.billedTo?addDays(r.billedTo,1):r.din,b=r.dout||today(),days=a?Math.max(r.billedTo?0:1,Math.round((new Date(b)-new Date(a))/864e5)+1):0,c=r.cycle,u=c=="Daily"?days:c=="Monthly"?Math.ceil(days/30):Math.ceil(days/365);return{from:a,days,u,unit:c=="Daily"?"day":c=="Monthly"?"month":"year"}}
+function per(r){const a=r.billedTo?addDays(r.billedTo,1):r.din,b=r.dout||today(),days=a?Math.max(r.billedTo?0:1,Math.round((new Date(b)-new Date(a))/864e5)+1):0,c=r.cycle,u=c=="Daily"?days:c=="Monthly"?(days>0?calM(a,b):0):(days>0?Math.ceil(calM(a,b)/12):0);return{from:a,days,u,unit:c=="Daily"?"day":c=="Monthly"?"month":"year"}}
 function tot(r){const p=per(r).u*(+r.qty||0)*(+r.rate||0),o=+r.oAmt||0,d=+r.disc||0,tx=Math.max(0,p+o-d),v=tx*(+S.vat||0)/100;return{p,o,d,tx,v,t:tx+v}}
 const stOf=r=>r.outDone?"Closed":(r.dout&&r.dout<today()?"Overdue":"Active");
 function spaceInfo(b,q){const bw=+S.bw||0,bd=+S.bd||0,bh=+S.bh||0,floor=bw*bd,gcap=floor*bh,m2=b=="SQF"?q/10.7639:0,cbm=b=="SQF"?m2*bh:q;return{floor,gcap,m2,cbm,pct:gcap>0?cbm/gcap*100:0,bayft:floor*10.7639}}
@@ -265,6 +265,9 @@ async function loadSet(){if(!S.hook)return;try{const j=await(await fetch(S.hook+
 function pushSet(){if(!S.hook)return;const s={};SHK.forEach(k=>s[k]=S[k]);fetch(S.hook,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain"},body:JSON.stringify({key:S.key||"",pin:sessionStorage.getItem("cc_pin")||"",action:"setset",s})}).catch(()=>{})}
 async function loadRemote(){if(!S.hook)return;try{const j=await(await fetch(S.hook+"?action=list&key="+enc())).json();if(!j.ok)throw 0;const n=HDR.length,old=Object.fromEntries(recs.map(r=>[r.cid,r])),rem=j.rows.map(a=>{const r={};COLS.forEach((k,i)=>r[k]=a[i]);const o=old[r.cid]||{};r.idImg=o.idImg||"";r.gImgs=o.gImgs||[];r.idLink=a[COLS.length+1];r.bills=a[COLS.length+3]||"";r.billedTo=a[COLS.length+4]||"";r.moves=a[COLS.length+5]||"";r.ht=a[COLS.length+6]||"";r.outDone=r.invNo?1:0;r.saved=o.saved||"";return r}).reverse(),ids=new Set(rem.map(r=>r.cid));recs=[...rem.filter(r=>!pend.has(r.cid)),...recs.filter(r=>pend.has(r.cid)||(!ids.has(r.cid)&&!r.outDone))];try{localStorage.setItem("cc_recs",JSON.stringify(recs))}catch(e){}render()}catch(e){}}
 const addDays=(d,n)=>{const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+/* calendar months: a month runs from a date to the day before the same date next month (11 Dec -> 10 Jan); a started month counts as a full month */
+const addM=(d,n)=>{const[y,m,dd]=d.split("-").map(Number),t=new Date(Date.UTC(y,m-1+n,1)),last=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate();t.setUTCDate(Math.min(dd,last));return t.toISOString().slice(0,10)};
+function calM(a,b){if(!a||!b||b<a)return 0;let n=Math.max(0,(+b.slice(0,4)-+a.slice(0,4))*12+(+b.slice(5,7)-+a.slice(5,7))-1);while(addDays(addM(a,n+1),-1)<=b)n++;return addDays(addM(a,n),-1)<b?n+1:n}
 const bl=r=>{try{return JSON.parse(r.bills||"[]")}catch(e){return[]}};
 function billFor(r,ym){const[y,m]=ym.split("-").map(Number),ms=ym+"-01",me=ym+"-"+String(new Date(y,m,0).getDate()).padStart(2,"0"),bt=r.billedTo||"";
  if(r.outDone||!r.din||r.din>me||r.cycle=="Annually"||bl(r).some(b=>b.ym==ym)||(r.cycle=="Monthly"&&bt.slice(0,7)>=ym))return null;
@@ -1213,7 +1216,7 @@ function partial(r){if(r.outDone)return;const q0=+r.qty||0;
   $("pc").disabled=true;const rec=+$("p9").value||0,xi={...r,dout:date,oAmt:$("p6").value,oDesc:$("p7").value,disc:$("p8").value,invDate:today(),paid:n2((+r.paid||0)+rec)},t=tot(xi),p=per(xi),docs=[],inv=[],bills=bl(r),mvs=mv(r),bill=t.t>0.004;
   if(bill){xi.invNo=await nextInvR();docs.push(invDoc(xi));inv.push(invRow(xi.invNo,xi.invDate,xi,p.from||r.din,date,"Partial outbound",t.tx,t.v,t.t));bills.push({no:xi.invNo,date:today(),ym:date.slice(0,7)+"-P",from:p.from,to:date,units:p.u,amt:+n2(t.tx)})}
   const m={date,qty:rq,pk:rp,by:$("p4").value.trim(),items:$("p5").value.trim(),inv:xi.invNo||"",rem:String(+(q0-rq).toFixed(2))};if(bill)m.snap=snapOf(xi);mvs.push(m);
-  const bd=r.cycle=="Monthly"?30:r.cycle=="Annually"?365:1,end=p.u>0?addDays(p.from,p.u*bd-1):(r.billedTo||""),
+  const end=p.u>0?(r.cycle=="Monthly"?addDays(addM(p.from,p.u),-1):r.cycle=="Annually"?addDays(addM(p.from,12*p.u),-1):addDays(p.from,p.u-1)):(r.billedTo||""),
    x={...r,qty:n2(q0-rq),pk:r.pk?String(Math.max(0,(+r.pk||0)-rp)):r.pk,paid:n2(Math.max(0,(+xi.paid||0)-(bill?t.t:0))),bills:JSON.stringify(bills),billedTo:end>(r.billedTo||"")?end:(r.billedTo||""),moves:JSON.stringify(mvs),oAmt:"",oDesc:"",disc:""},tx=tot(x);
   x.charge=n2(tx.p);x.balance=n2(tx.t-(+x.paid||0));x.status=stOf(x);
   if(!await persist(x)){$("pc").disabled=false;return}push([x],false,inv);$("md").style.display="none";if($("cid").value==x.cid)fill(x);
@@ -1331,7 +1334,7 @@ lv.addEventListener("click",e=>{if(prev)return;const b=e.target.closest(".bay");
  segMenu(t.dataset.c,t.dataset.z)});
 lv.addEventListener("dblclick",e=>{const c=e.target.closest(".chip,.pt");if(!c||c.dataset.z!==""||prev)return;const R=rcm(),r=R[c.dataset.c];if(!r)return;pushH();const pl=PL.map(p=>({...p})),ok=allocOne(pl,r,zones(),R);PL=pl;sel=null;layChanged([r.cid]);renderLay();toast(ok?"Placed":"Only part fits",4000)});
 const f=x=>x?esc(x):"________";
-function agrDoc(r){const U={Daily:"day",Monthly:"month (30-day period)",Annually:"year (365-day period)"}[r.cycle]||"period",ins=/Insured/i.test(r.flags||""),nt=+S.noticed==30?"one (1) month’s (30 days’)":esc(S.noticed||30)+" days’",co=esc(S.co||"the Company"),nm=f(r.name);
+function agrDoc(r){const U={Daily:"day",Monthly:"month (calendar month)",Annually:"year (12 calendar months)"}[r.cycle]||"period",ins=/Insured/i.test(r.flags||""),nt=+S.noticed==30?"one (1) month’s (30 days’)":esc(S.noticed||30)+" days’",co=esc(S.co||"the Company"),nm=f(r.name);
  return`<div class="ag"><div class="agt"><img src="${LOGO}"><div style="flex:1"><h3>STORAGE SERVICES AGREEMENT – TERMS &amp; CONDITIONS</h3><span>Overleaf of Storage Intake Form • Ref <b>${esc(r.cid)}</b></span></div><div style="text-align:right">${co}<br>${esc(S.ph||"")} ${esc(S.em||"")}</div></div>
 <p class="agi">This Agreement is made on <b>${f(r.edate)}</b> between <b>${co}</b> (Trade Licence No. ${f(S.lic)}; TRN ${f(S.trn)}; ${f(S.addr)}) (“the <b>Company</b>”) and <b>${nm}</b> (${esc(r.idtype||"ID")} No. ${f(r.idno)}${r.trn?"; TRN "+esc(r.trn):""}; address ${f(r.addr)}; mobile ${f(r.mob)}${r.mob2?" / "+esc(r.mob2):""}; email ${f(r.email)}) (“the <b>Customer</b>”). The Storage Intake Form on the reverse (Ref ${esc(r.cid)}) forms part of this Agreement.</p>
 <p class="agk"><b>Agreed terms:</b> ${f(r.qty)} ${esc(r.basis||"")} • ${esc(r.cycle||"")} billing • AED ${f(r.rate)} per ${esc(r.basis||"unit")} per ${U} • inbound ${f(r.din)} • expected outbound ${r.dout?esc(r.dout):"open-ended"} • deposit AED ${n2(r.dep)} • declared value ${r.val?"AED "+esc(r.val):"not declared"} • packages ${f(r.pk)} • weight ${f(r.wt)} kg • item height ${r.ht?esc(r.ht)+" m":"not stated"} • ${isDed(r)?"DEDICATED space reserved for the Customer: ":"location "}${r.loc?esc(r.loc):"to be allocated by the Company"} • authorised pick-up: ${f(r.auth)} ${esc(r.authid||"")}</p>
@@ -1645,7 +1648,7 @@ function exScore(m){if(m<=EXTP[0][0])return 0;if(m>=12)return 1;for(let i=1;i<EX
 function exFactor(r,U,P){const c=CALC||{},mn=+c.min,mx=+c.max,wt=(c.wt==null||c.wt===""?50:+c.wt)/100,cap=r.basis=="CBM"?+c.cbm:+c.sqft;
  if(!(mn>0&&mx>mn&&cap>0))return null;const sv=Math.pow(Math.max(0,Math.min(1,(+r.qty||0)/cap)),.8),fr=m=>mx-(mx-mn)*Math.min(1,wt*exScore(m)+(1-wt)*sv);return Math.max(1,fr(U)/fr(P))}
 const exDays=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5)+1;
-function exCalc(r,date,nd,wv){const P=Math.max(1,Math.ceil(exDays(r.din,r.dout)/30)),U=Math.max(1,Math.ceil(exDays(r.din,date)/30)),L=Math.min(Math.max(0,+S.exlock||0),P),Uc=Math.max(U,L);
+function exCalc(r,date,nd,wv){const P=Math.max(1,calM(r.din,r.dout)),U=Math.max(1,calM(r.din,date)),L=Math.min(Math.max(0,+S.exlock||0),P),Uc=Math.max(U,L);
  const R=+r.rate||0,q=+r.qty||0,N=+S.noticed||0,o={P,U,L,Uc,R,q,N};
  if(Uc>=P)return{...o,early:false};
  const f=exFactor(r,Uc,P);if(f==null)return{...o,early:true,noCfg:true};
@@ -1717,7 +1720,7 @@ function qView(q){const I=qInfo(q),c=q.cust||{},cq=q.cq||{},tr=(a,b)=>b?`<tr><td
 function qIntake(q){const I=qInfo(q),st=q.st||{},c=q.cust||{};
  if(q.status=="converted"&&q.convertedTo&&!confirm("This quotation was already converted to "+q.convertedTo+". Start another intake from it?"))return;
  if(I.stat=="expired"&&!confirm("This quotation expired on "+q.validUntil+". Rates may have changed. Continue anyway?"))return;
- const din=st.start&&st.start>today()?st.start:today(),days=I.cy=="Daily"?I.n:I.cy=="Annually"?I.n*365:I.n*30,dout=addDays(din,days-1);
+ const din=st.start&&st.start>today()?st.start:today(),dout=I.cy=="Daily"?addDays(din,I.n-1):addDays(addM(din,I.cy=="Annually"?12*I.n:I.n),-1);
  const rem=["Quotation "+(q.no||q.id)+" – "+I.term+" at AED "+n2(I.per)+" per "+I.unit+((q.cq||{}).pay?"; payment: "+q.cq.pay:"")+(c.company&&c.name&&c.name!=c.company?"; contact: "+c.name:"")+(I.oth.length?"; other quoted charges (not auto-added): "+I.oth.map(x=>(x.desc||"")+" "+n2((+x.qty||1)*(+x.rate||0))).join(", "):"")+(q.notes?". Additional terms: "+String(q.notes).split(/\n+/).filter(Boolean).join(" • "):"")].join("");
  const r={cid:nextId(),edate:today(),name:qName(q),ctype:c.ctype=="Company"?"Company":"Individual",mob:c.mob||"",email:c.email||"",din,dout,basis:st.basis||"SQF",qty:st.qty||"",cycle:I.cy,rate:+st.rate||"",dep:q.dep||"",desc:(q.goods||{}).desc||"",flags:((q.goods||{}).flags||[]).join(", "),rem,quoteId:q.id,quoteNo:q.no||"",stype:((q.cq||{}).spaceType=="Dedicated"||(q.goods||{}).space=="Dedicated")?"Dedicated":"Shared"};
  if(I.oAmt){r.oAmt=I.oAmt;r.oDesc=I.oDesc||"Other charges"}
