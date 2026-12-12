@@ -245,7 +245,7 @@ function attach(id, fs) {
     put('payments', fs.collection('payments'));
     put('invoices', fs.collection('invoices').where('date', '>=', addDays(today(), -400)));
     const bk = fs.collection('acc').doc('books');
-    ['receipts', 'payments', 'invoices', 'bills', 'customers', 'vendors', 'meta', 'money', 'transfers', 'journals'].forEach(c => put('acc_' + c, bk.collection(c)));
+    ['receipts', 'payments', 'invoices', 'bills', 'customers', 'vendors', 'meta', 'money', 'transfers', 'journals', 'creditnotes', 'writeoffs'].forEach(c => put('acc_' + c, bk.collection(c)));
   }
   if (id === 'gt') {
     ['sales', 'purchases', 'payments', 'contacts', 'accounts', 'journals', 'assets', 'payruns', 'vatreturns'].forEach(c => put('bk_' + c, fs.collection('bk_' + c)));
@@ -311,7 +311,11 @@ function buildWH() {
     out.cheques.push({ key: 'whp-' + p.id, date: p.chqDate || p.date, dir: 'Issued', party: vend[p.vendId] || '', no: p.chqNo || '', bank: p.chqBank || '', amount: num(p.amount), co: 'wh', app: 'Accounts', status: chequeStatus(p.chqDate || p.date, st), ref: p.no });
   });
   // receivables
-  const paidInv = {}; aRc.filter(r => r.status === 'posted' && !(r.method === 'pdc' && r.pdcStatus === 'bounced')).forEach(r => (r.allocations || []).forEach(a => { paidInv[a.invId] = (paidInv[a.invId] || 0) + num(a.amt); }));
+  // what settles an Accounts invoice: every receipt applied to it (including warehouse-system receipts the Accounts app applied), credit notes and write-offs – exactly as Accounts itself works it out
+  const paidInv = {}; const addP = (id, v) => { if (id) paidInv[id] = (paidInv[id] || 0) + num(v); };
+  aRcAll.filter(r => r.status === 'posted' && !(r.pdcStatus === 'bounced' && r.bounceDate && r.bounceDate <= t)).forEach(r => (r.allocations || []).forEach(a => addP(a.invId, a.amt)));
+  L('wh', 'acc_creditnotes').filter(c => c.status === 'issued').forEach(c => addP(c.invId, c.totalAed || c.total));
+  L('wh', 'acc_writeoffs').filter(w => w.status === 'posted').forEach(w => addP(w.invId, num(w.net) + num(w.vat)));
   let accOwed = 0, overdue = [];
   aInv.filter(i => i.status === 'issued').forEach(i => {
     const bal = r2(num(i.totalAed || i.total) - (paidInv[i.id] || 0)); if (bal <= 0.004) return; accOwed += bal;
