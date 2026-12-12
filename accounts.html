@@ -634,7 +634,7 @@ function postings() {
     add(c.date, '2100', c.totalAed - c.netAed, 'CN', c.id, c.no, 'Output VAT reversal');
   });
   list('receipts', r => r.status === 'posted').forEach(r => {
-    add(r.date, '1100', -r.amount, 'RV', r.id, r.no, 'Receipt', r.custId);
+    add(r.date, '1100', -r.amount, 'RV', r.id, r.no, r.method === 'deposit' ? 'Security deposit applied' : 'Receipt', r.custId);
     if (r.method === 'pdc') {
       add(r.date, '1120', r.amount, 'RV', r.id, r.no, 'PDC ' + (r.chqNo || ''));
       if (r.pdcStatus === 'cleared' && r.clearDate) { add(r.clearDate, r.acc, r.amount, 'RV', r.id, r.no, 'PDC cleared ' + (r.chqNo || '')); add(r.clearDate, '1120', -r.amount, 'RV', r.id, r.no, 'PDC cleared'); }
@@ -1175,7 +1175,7 @@ function statementModel(custId, from, to) {
     blocks: [custBlock(c)], meta: [['Statement period', fdate(from) + ' – ' + fdate(to)], ['Credit terms', (c.terms || C.dueDays) + ' days'], ['Balance due', 'AED ' + fmt(run)]],
     tables: [{ cols: [{ h: 'Date', w: 14 }, { h: 'Transaction', w: 28 }, { h: 'Reference', w: 18 }, { h: 'Debit', w: 13, a: 'r' }, { h: 'Credit', w: 13, a: 'r' }, { h: 'Balance', w: 14, a: 'r' }], rows },
     { caption: 'Ageing of balance as at ' + fdate(to), cols: [...BUCKETS.map(b => ({ h: b + (b === 'Current' ? '' : ' days'), w: 14, a: 'r' })), { h: 'Unapplied', w: 16, a: 'r' }], rows: [[...ag.b.map(x => fmt(x)), fmt(ag.un)]], plain: 1 }],
-    notes: [['Payment details', [C.bankName && 'Bank: ' + C.bankName, C.iban && 'IBAN: ' + C.iban, C.swift && 'SWIFT: ' + C.swift].filter(Boolean).join('   •   ')]],
+    notes: [...(depHeld(c, to) > 0.004 ? [['Security deposit held', `AED ${fmt(depHeld(c, to))} held as at ${fdate(to)} – refundable as set out in the storage agreement; not included in the balance above.`]] : []), ['Payment details', [C.bankName && 'Bank: ' + C.bankName, C.iban && 'IBAN: ' + C.iban, C.swift && 'SWIFT: ' + C.swift].filter(Boolean).join('   •   ')]],
     boxes: [{ title: 'Balance confirmation (for audit purposes)', text: `Please confirm the balance of AED ${fmt(run)} due to ${C.short} as at ${fdate(to)} by signing and returning this statement. If it does not agree with your records, please attach details of the difference.`, fields: ['Balance agreed / not agreed (please circle)', 'Name & designation', 'Signature & company stamp', 'Date'] }],
     cg: 'This is a computer-generated statement of account and does not require a signature. Please notify us of any discrepancy within 15 days of the statement date; otherwise the balance will be considered correct. Thank you for your business.', docRef: 'SOA ' + (c.code || '')
   };
@@ -1518,11 +1518,31 @@ function custDeposits(c) { // refundable deposits received / refunded for a cust
   return list('money', m => m.status === 'posted' && (m.lines || []).some(l => l.acc === depA) && (m.custId === c.id || (m.src === 'wms' && c.cid && (m.memo || '').includes('storage ref ' + c.cid)) || (m.src !== 'wms' && nm && (m.payee || '').trim().toLowerCase() === nm)))
     .map(m => { const v = r2((m.lines || []).filter(l => l.acc === depA).reduce((t, l) => t + num(l.net), 0)) * (m.dir === 'in' ? 1 : -1); return { m, v }; });
 }
+const depHeld = (c, asOf) => r2(custDeposits(c).filter(x => !asOf || x.m.date <= asOf).reduce((t, x) => t + x.v, 0) - list('receipts', r => r.custId === c.id && r.status === 'posted' && r.acc === (WMS.cfg().depAcc || '2040') && (!asOf || r.date <= asOf)).reduce((t, r) => t + num(r.amount), 0));
+async function refundDeposit(custId) {
+  const c = S.customers[custId], held = depHeld(c), depA = WMS.cfg().depAcc || '2040'; if (held <= 0) return toast('No security deposit is held for this customer', 1);
+  const v = await promptDlg('Refund security deposit — ' + c.name, `<div class="small muted">Deposit held: <b>AED ${fmt(held)}</b>. The refund is paid out of the bank and reduces the deposit held (account ${depA}). No VAT.</div>${fNum('Amount to refund (AED)', 'amt', held)}${fDate('Date paid', 'date', today())}<label class="f">Paid from<select data-k="acc">${bankAccs().map(a => `<option value="${a.code}" ${a.code === '1020' ? 'selected' : ''}>${a.code} · ${esc(a.name)}</option>`).join('')}</select></label>${fText('Cheque / transfer reference', 'ref', '')}`, 'Record refund');
+  if (!v) return; const amt = r2(num(v.amt)); if (!(amt > 0)) return toast('Enter the amount', 1); if (amt > held + 0.005) return toast('That is more than the deposit held (AED ' + fmt(held) + ')', 1); if (!lockOK(v.date)) return;
+  const m = calcPurch({ id: uid(), status: 'posted', dir: 'out', date: v.date, acc: v.acc, custId, payee: c.name, ref: v.ref || '', no: nextNo('money', 'MV', v.date), memo: 'Refund of security deposit', lines: [{ acc: depA, desc: 'Refund of security deposit', net: amt, vat: 'OS' }] });
+  try { await Store.save('money', m); } catch (e) { return; } toast('Refund recorded — ' + m.no); customerView(custId);
+}
+async function applyDeposit(custId) {
+  const c = S.customers[custId], held = depHeld(c), depA = WMS.cfg().depAcc || '2040'; if (held <= 0) return toast('No security deposit is held for this customer', 1);
+  const open = list('invoices', i => i.custId === custId && i.status === 'issued' && invBal(i) > 0.004).sort((a, b) => (a.due || a.date).localeCompare(b.due || b.date)), owed = r2(open.reduce((t, i) => t + invBal(i), 0));
+  if (!open.length) return toast('This customer has no unpaid invoices to apply the deposit to', 1);
+  const v = await promptDlg('Apply security deposit to unpaid invoices — ' + c.name, `<div class="small muted">Deposit held AED ${fmt(held)} · unpaid invoices AED ${fmt(owed)} (oldest first: ${open.slice(0, 4).map(i => esc(i.no)).join(', ')}${open.length > 4 ? '…' : ''}). Use this when the customer leaves and the deposit settles their last charges, as the storage agreement allows. Any remainder can then be refunded.</div>${fNum('Amount to apply (AED)', 'amt', Math.min(held, owed))}${fDate('Date', 'date', today())}`, 'Apply deposit');
+  if (!v) return; let amt = r2(num(v.amt)); if (!(amt > 0) || amt > Math.min(held, owed) + 0.005) return toast('Enter an amount up to AED ' + fmt(Math.min(held, owed)), 1); if (!lockOK(v.date)) return;
+  const allocations = []; let left = amt; for (const i of open) { if (left <= 0.004) break; const a = r2(Math.min(left, invBal(i))); allocations.push({ invId: i.id, amt: a }); left = r2(left - a); }
+  const r = { id: uid(), status: 'posted', date: v.date, custId, amount: amt, method: 'deposit', acc: depA, chqNo: '', memo: 'Security deposit applied', allocations };
+  r.no = await claimNo('receipts', 'RV', r.date); try { await Store.save('receipts', r); } catch (e) { return; } toast('Deposit applied — ' + r.no); customerView(custId);
+}
 function custTxns(c) {
   const T = []; const id = c.id;
   list('invoices', i => i.custId === id && i.status === 'issued').forEach(i => T.push({ d: i.date, type: i.opening ? 'Opening invoice' : 'Tax invoice', no: i.no, det: (i.lines || [])[0] ? (i.lines[0].desc || '') + (i.lines.length > 1 ? ` +${i.lines.length - 1} more` : '') : '', dr: i.totalAed, st: pill(invStatus(i)) + ` <span class="small muted">bal ${fmt(invBal(i))}</span>`, src: 'INV', sid: i.id, k: 'inv' }));
   list('creditnotes', x => x.custId === id && x.status === 'issued').forEach(x => T.push({ d: x.date, type: 'Credit note', no: x.no, det: (S.invoices[x.invId] || {}).no ? 'on ' + S.invoices[x.invId].no : '', cr: x.totalAed, src: 'CN', sid: x.id, k: 'cn' }));
-  list('receipts', r => r.custId === id && r.status === 'posted').forEach(r => { T.push({ d: r.date, type: 'Receipt', no: r.no, det: [r.method && r.method.toUpperCase(), r.chqNo, (r.allocations || []).map(a => (S.invoices[a.invId] || {}).no).filter(Boolean).join(', ')].filter(Boolean).join(' · '), cr: r.amount, st: r.pdcStatus === 'bounced' ? pill('bounced') : r.method === 'pdc' && r.pdcStatus !== 'cleared' ? pill('pdc') : '', src: 'RV', sid: r.id, k: 'rv' });
+  const dA = WMS.cfg().depAcc || '2040';
+  list('receipts', r => r.custId === id && r.status === 'posted' && r.acc === dA).forEach(r => T.push({ d: r.date, type: 'Deposit applied to invoice', no: r.no, det: (r.allocations || []).map(a => (S.invoices[a.invId] || {}).no).filter(Boolean).join(', '), cr: r.amount, dep: -r.amount, src: 'RV', sid: r.id, k: 'dep' }));
+  list('receipts', r => r.custId === id && r.status === 'posted' && r.acc !== dA).forEach(r => { T.push({ d: r.date, type: 'Receipt', no: r.no, det: [r.method && r.method.toUpperCase(), r.chqNo, (r.allocations || []).map(a => (S.invoices[a.invId] || {}).no).filter(Boolean).join(', ')].filter(Boolean).join(' · '), cr: r.amount, st: r.pdcStatus === 'bounced' ? pill('bounced') : r.method === 'pdc' && r.pdcStatus !== 'cleared' ? pill('pdc') : '', src: 'RV', sid: r.id, k: 'rv' });
     if (r.pdcStatus === 'bounced' && r.bounceDate) T.push({ d: r.bounceDate, type: 'Cheque returned', no: r.no, det: r.chqNo || '', dr: r.amount, src: 'RV', sid: r.id, k: 'rv' }); });
   list('writeoffs', w => w.custId === id && w.status === 'posted').forEach(w => T.push({ d: w.date, type: w.kind === 'fx' ? 'Exchange difference' : 'Bad-debt write-off', no: w.ref, det: '', cr: r2(num(w.net) + num(w.vat)), src: 'WO', sid: w.id, k: 'wo' }));
   custDeposits(c).forEach(({ m, v }) => T.push({ d: m.date, type: v >= 0 ? 'Security deposit received' : 'Security deposit refunded', no: m.no, det: 'held separately – not on the customer balance', dep: v, src: 'MV', sid: m.id, k: 'dep' }));
@@ -1531,7 +1551,7 @@ function custTxns(c) {
 function customerView(id) {
   const c = S.customers[id]; const T = today(); const invs = list('invoices', i => i.custId === id && i.status !== 'void').sort((a, b) => b.date.localeCompare(a.date));
   Modal.open({
-    title: esc(c.name), body: `<div class="grid g3"><div class="card kpi"><div class="l">Balance</div><div class="v"><small>AED</small>${fmt(partyBal('1100', id))}</div></div><div class="card kpi"><div class="l">Invoiced (all time)</div><div class="v"><small>AED</small>${fmt(invs.filter(i => i.status === 'issued').reduce((s, i) => s + i.totalAed, 0))}</div></div><div class="card kpi"><div class="l">Security deposit held</div><div class="v"><small>AED</small>${fmt(custDeposits(c).reduce((t, x) => t + x.v, 0))}</div></div></div>
+    title: esc(c.name), body: `<div class="grid g3"><div class="card kpi"><div class="l">Balance</div><div class="v"><small>AED</small>${fmt(partyBal('1100', id))}</div></div><div class="card kpi"><div class="l">Invoiced (all time)</div><div class="v"><small>AED</small>${fmt(invs.filter(i => i.status === 'issued').reduce((s, i) => s + i.totalAed, 0))}</div></div><div class="card kpi"><div class="l">Security deposit held</div><div class="v"><small>AED</small>${fmt(depHeld(c))}</div>${depHeld(c) > 0 ? `<div class="s"><a href="javascript:void 0" class="lnk" onclick="refundDeposit('${id}')">Refund</a> · <a href="javascript:void 0" class="lnk" onclick="applyDeposit('${id}')">Apply to invoices</a></div>` : ''}</div></div>
     <div class="kv" style="margin:14px 0"><span>TRN</span><b>${esc(c.trn || 'Not registered')}</b><span>Address</span><div>${esc(c.address || '')} ${esc(c.emirate || '')}</div><span>Contact</span><div>${esc([c.contact, c.phone, c.email].filter(Boolean).join(' · '))}</div></div>
     ${attSection('customers', id)}<div class="sect">Statement of account</div><div class="row">${fDate('From', 'from', fyRange(T).from)}${fDate('To', 'to', T)}<button class="btn" id="stv" style="align-self:flex-end">Preview</button><button class="btn pri" id="stp" style="align-self:flex-end">${ico('pdf')}Download PDF</button></div>
     <div class="sect" style="display:flex;align-items:center;gap:10px">All transactions<span class="grow"></span><select class="inp" id="ctf" style="width:auto">${opts([['all', 'All'], ['inv', 'Invoices'], ['rv', 'Receipts'], ['dep', 'Security deposits'], ['cn', 'Credit notes'], ['wo', 'Write-offs']], 'all')}</select></div>
