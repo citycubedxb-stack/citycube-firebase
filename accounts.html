@@ -154,6 +154,7 @@ table.li .apin{border-radius:7px;padding:6px 7px;font-size:12.5px}.apin:focus{ou
 .apdd{position:fixed;z-index:60;max-height:300px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(12,35,71,.18);padding:4px 0;font-size:13px}
 .apg{padding:7px 12px 3px;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--cyan-3)}
 .apo{display:flex;justify-content:space-between;gap:14px;padding:6px 12px;cursor:pointer}.apo.on,.apo:hover{background:var(--cyan-2)}.apb{color:#8a96a8;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+tr.amrow td{padding:0 4px 10px!important;border:0}.amb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#f3f9fb;border:1px dashed #b9e3ee;border-radius:8px;padding:6px 10px;font-size:12px}.amb .amt{font-weight:800;color:var(--cyan-3)}.amb label{display:flex;align-items:center;gap:5px;color:var(--ink-2)}.amb input[type=date]{width:140px}.amb .ama{min-width:260px;flex:1}.amb .ama .ap{min-width:220px}.amb .amp{color:var(--ink-3)}
 </style></head><body>
 <div id="app"><aside id="side"><div class="brand"><img alt="CityCube Warehousing logo"><div><b>CityCube Warehousing</b><span>Accounts · UAE</span></div></div><nav id="nav"></nav><div class="hex"></div></aside>
 <main><header id="top"><button class="btn ghost menu-btn" id="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><h1>Loading…</h1><span class="sp"></span><div id="sync"><i></i>Connecting…</div></header><section id="view"></section></main></div>
@@ -385,7 +386,7 @@ const COMPANY_DEFAULT = {
   trn: '', licence: '', ctTrn: '', bankName: '', accName: 'CityCube Warehousing & Storage Management & Operation LLC', iban: '', swift: '',
   fyStart: 1, vatFreq: 'Q', vatFirstEnd: 3, lockDate: '', dueDays: 30, sbrElect: true, sbrExceeded: false,
   invTerms: 'Payment due within the agreed credit period. Goods are stored at owner\'s risk unless insured under a separate agreement. Please quote the invoice number with your payment.',
-  prefix: { QT: 'QT', INV: 'TI', CN: 'CN', RV: 'RV', PV: 'PV', BILL: 'PB', DN: 'SCN', MV: 'BV', JV: 'JV', TR: 'TR' }
+  prefix: { OB: 'OB', QT: 'QT', INV: 'TI', CN: 'CN', RV: 'RV', PV: 'PV', BILL: 'PB', DN: 'SCN', MV: 'BV', JV: 'JV', TR: 'TR' }
 };
 
 /* ---------- Store (cloud db with local fallback) ---------- */
@@ -464,8 +465,9 @@ const Store = {
   },
   _q: {},
   _persistLocal() { clearTimeout(this._lt); this._lt = setTimeout(() => { try { localStorage.setItem(LKEY, JSON.stringify(S)); } catch (e) { toast('Could not save in this browser (storage unavailable)', 1); } }, 150); },
-  async save(col, rec) {
+  async save(col, rec, opt) {
     if (!CAN_WRITE) { toast('You have view-only access', 1); throw new Error('ro'); }
+    if (!(opt && opt.checked) && !lockGuard(col, rec, rec.id)) throw new Error('locked');
     rec = clone(rec); rec.updatedAt = new Date().toISOString(); if (UID) rec.updatedBy = UID;
     if (!rec.createdAt) rec.createdAt = rec.updatedAt;
     S[col][rec.id] = rec; VER++;
@@ -489,6 +491,7 @@ const Store = {
   },
   async remove(col, id) {
     if (!CAN_WRITE) { toast('You have view-only access', 1); return; }
+    if (S[col][id] && !lockGuard(col, null, id)) return;
     delete S[col][id]; VER++;
     if (MODE === 'firebase') FBC(col).doc(id).delete().catch(e => toast('Delete failed: ' + e.message, 1));
     else if (MODE === 'cloud') { try { await DBH.collection(col).doc(id).delete(); } catch (e) { toast('Delete failed', 1); } } else this._persistLocal();
@@ -502,7 +505,39 @@ const accName = code => code ? code + ' · ' + ACC(code).name : '';
 const services = () => (S.meta.services && S.meta.services.list) || SERVICES_DEFAULT;
 const bankAccs = () => accounts().filter(a => a.group === 'cash' && !a.inactive);
 const list = (col, f) => Object.values(S[col]).filter(f || (() => true));
+const LEDGER_COLS = ['invoices', 'creditnotes', 'receipts', 'writeoffs', 'bills', 'payments', 'money', 'transfers', 'journals', 'assets'];
+function lockFrom(r) { if (!r) return '9999-12-31'; let d = r.date || '9999-12-31'; if (r.recog && r.recog.on && r.recog.from && r.recog.from < d) d = r.recog.from; (r.lines || []).forEach(l => { if (l.amFrom && l.amFrom < d) d = l.amFrom; }); return d; }
+function lockedPart(col, id, rec) { // per-account amounts this record contributes up to the lock date (+ VAT coding of documents dated in it)
+  const L = company().lockDate, saved = {}, pc = _pc;
+  COLS.forEach(c => { saved[c] = S[c]; if (!['meta', 'customers', 'vendors', 'employees'].includes(c)) S[c] = {}; });
+  if (rec) S[col] = { [id]: rec };
+  if (col === 'creditnotes' && rec && rec.invId && saved.invoices[rec.invId]) S.invoices = { [rec.invId]: saved.invoices[rec.invId] };
+  _pc = { v: -1, t: '', p: [] };
+  try {
+    const m = {}; postings().forEach(p => { if (p.id !== id) return; let v = p.v;
+      if (p.ps) { if (p.ps > L) return; if (p.d > L) v = Math.sign(p.v) * r2(Math.abs(p.v) * (daysBetween(p.ps, L) + 1) / (daysBetween(p.ps, p.d) + 1)); } else if (p.d > L) return;
+      m[p.a] = r2((m[p.a] || 0) + v); });
+    const live = rec && ['issued', 'posted'].includes(rec.status) && rec.date && rec.date <= L;
+    return { m, doc: live ? JSON.stringify([rec.date, rec.emirate || '', (rec.lines || []).map(l => [l.vat || '', r2(num(l.net)), r2(num(l.vatAmt))])]) : '' };
+  } finally { COLS.forEach(c => { S[c] = saved[c]; }); _pc = pc; }
+}
+function lockGuard(col, rec, id, quiet) { // true = allowed
+  const L = company().lockDate; if (!L || Store._force || !LEDGER_COLS.includes(col)) return true;
+  const old = S[col][id]; if (lockFrom(old) > L && lockFrom(rec) > L) return true;
+  const a = lockedPart(col, id, old), b = lockedPart(col, id, rec);
+  const bad = a.doc !== b.doc || [...new Set([...Object.keys(a.m), ...Object.keys(b.m)])].some(k => Math.abs((a.m[k] || 0) - (b.m[k] || 0)) > 0.015);
+  if (bad && !quiet) toast(`Not saved: this would change the books up to ${fdate(L)}, which are locked (VAT return filed / period closed). Post a correction dated after ${fdate(L)}, or unlock the period in Company settings.`, 1);
+  return !bad;
+}
 const lockOK = date => { const L = company().lockDate; if (L && date <= L) { toast('Period is locked up to ' + fdate(L) + '. Change the lock date in Company settings to post here.', 1); return false; } return true; };
+/* Tax documents: claim the next number through a Firestore transaction so two people issuing at the same moment can never get the same number */
+async function claimNo(col, pfxKey, date) {
+  const local = nextNo(col, pfxKey, date); if (MODE !== 'firebase' || !FS) return local;
+  const p = local.slice(0, local.lastIndexOf('-') + 1), ref = FBC('meta').doc('seq_' + p.replace(/[^A-Za-z0-9_-]/g, '_'));
+  try {
+    return await FS.runTransaction(async t => { const d = await t.get(ref); const last = d.exists ? +d.data().last || 0 : 0; const n = Math.max(last, parseInt(local.slice(p.length)) - 1) + 1; t.set(ref, { id: ref.id, prefix: p, last: n, at: new Date().toISOString(), by: UID || '' }); return p + String(n).padStart(4, '0'); });
+  } catch (e) { console.warn('number claim', e); toast('Offline – number assigned from this device. Check for duplicates once back online.', 1); return local; }
+}
 function nextNo(col, pfxKey, date, field = 'no') {
   const p = company().prefix[pfxKey] + '-' + date.slice(0, 4) + '-';
   let mx = 0; list(col).forEach(r => { const n = r[field]; if (n && n.startsWith(p)) mx = Math.max(mx, parseInt(n.slice(p.length)) || 0); });
@@ -534,25 +569,36 @@ function calcPurch(doc) {
   return doc;
 }
 
+function aedLines(doc) { // AED value of each line; rounding differences go to the largest line so lines = document AED totals
+  const fx = num(doc.fx) || 1, L = (doc.lines || []).map(l => ({ l, a: r2(num(l.net) * fx), v: r2(num(l.vatAmt) * fx) })); if (!L.length) return L;
+  const pick = f => L.reduce((m, x) => f(x) && (!m || Math.abs(num(x.l.net)) > Math.abs(num(m.l.net))) ? x : m, null);
+  const da = r2(num(doc.netAed) - L.reduce((t, x) => t + x.a, 0)), dv = r2(num(doc.vatAed) - L.reduce((t, x) => t + x.v, 0));
+  if (da) { const t = pick(() => true); t.a = r2(t.a + da); }
+  if (dv) { const t = pick(x => x.v) || pick(() => true); t.v = r2(t.v + dv); }
+  return L;
+}
+async function chequeReturned(id) {
+  const r = clone(S.receipts[id]); const v = await promptDlg('Cheque returned ' + (r.chqNo || ''), fDate('Date returned by the bank', 'd', today()) + '<div class="small muted">The amount goes back onto the customer\'s account and is taken out of the bank. The receipt stays on file as returned.</div>', 'Record return');
+  if (!v || !lockOK(v.d)) return; if (v.d < r.date) return toast('The return date cannot be before the receipt date', 1);
+  Object.assign(r, { pdcStatus: 'bounced', bounceDate: v.d }); try { await Store.save('receipts', r); } catch (e) { return; } Modal.close(); toast('Returned cheque recorded');
+}
 /* ---------- Ledger: derive double-entry postings from source documents ---------- */
 let _pc = { v: -1, t: '', p: [] };
 function postings() {
   const T = today();
   if (_pc.v === VER && _pc.t === T) return _pc.p;
   const P = []; const C = company();
-  const add = (d, a, v, src, id, ref, memo, party) => { v = r2(v); if (v) P.push({ d, a, v, src, id, ref, memo, party }); };
+  const add = (d, a, v, src, id, ref, memo, party, ps) => { v = r2(v); if (v) P.push(ps && ps < d ? { d, a, v, src, id, ref, memo, party, ps } : { d, a, v, src, id, ref, memo, party }); };
   // Sales invoices
   list('invoices', i => i.status === 'issued').forEach(i => {
     const ref = i.no, fx = num(i.fx) || 1;
     add(i.date, '1100', i.totalAed, 'INV', i.id, ref, 'Invoice', i.custId);
     if (i.opening) { add(i.date, '3900', -i.totalAed, 'INV', i.id, ref, 'Opening balance'); return; }
-    let vatA = 0;
-    (i.lines || []).forEach(l => {
-      const n = r2(l.net * fx); vatA += r2(l.vatAmt * fx);
+    aedLines(i).forEach(({ l, a: n }) => {
       if (i.recog && i.recog.on && i.recog.from && i.recog.to && i.recog.to >= i.recog.from) {
         add(i.date, '2030', -n, 'INV', i.id, ref, 'Advance billing – deferred');
         const parts = spreadPeriod(i.recog.from, i.recog.to, n);
-        parts.forEach(p => { add(p.d, '2030', p.v, 'REC', i.id, ref, 'Revenue recognised ' + p.lbl); add(p.d, l.acc || '4000', -p.v, 'REC', i.id, ref, 'Revenue recognised ' + p.lbl); });
+        parts.forEach(p => { add(p.d, '2030', p.v, 'REC', i.id, ref, 'Revenue recognised ' + p.lbl, undefined, p.s); add(p.d, l.acc || '4000', -p.v, 'REC', i.id, ref, 'Revenue recognised ' + p.lbl, undefined, p.s); });
       } else add(i.date, l.acc || '4000', -n, 'INV', i.id, ref, l.desc);
     });
     add(i.date, '2100', -(i.totalAed - i.netAed), 'INV', i.id, ref, 'Output VAT');
@@ -560,7 +606,15 @@ function postings() {
   list('creditnotes', c => c.status === 'issued').forEach(c => {
     const fx = num(c.fx) || 1;
     add(c.date, '1100', -c.totalAed, 'CN', c.id, c.no, 'Credit note', c.custId);
-    (c.lines || []).forEach(l => add(c.date, l.acc || '4000', r2(l.net * fx), 'CN', c.id, c.no, l.desc));
+    const oi = S.invoices[c.invId] || {}, rg = oi.recog && oi.recog.on && oi.recog.from && oi.recog.to && oi.recog.to >= oi.recog.from ? oi.recog : null;
+    aedLines(c).forEach(({ l, a: n }) => {
+      if (!rg || c.date >= rg.to) return add(c.date, l.acc || '4000', n, 'CN', c.id, c.no, l.desc);
+      // part relating to days already recognised reduces revenue now; the unearned part reduces the contract liability and future recognition
+      const past = c.date < rg.from ? 0 : r2(n * (daysBetween(rg.from, c.date) + 1) / (daysBetween(rg.from, rg.to) + 1)), fut = r2(n - past);
+      add(c.date, l.acc || '4000', past, 'CN', c.id, c.no, l.desc); add(c.date, '2030', fut, 'CN', c.id, c.no, 'Credit note – unearned portion');
+      const st = c.date < rg.from ? rg.from : addDays(c.date, 1);
+      spreadPeriod(st, rg.to, fut).forEach(p => { add(p.d, '2030', -p.v, 'REC', c.id, c.no, 'Recognition reduced ' + p.lbl, undefined, p.s); add(p.d, l.acc || '4000', p.v, 'REC', c.id, c.no, 'Recognition reduced ' + p.lbl, undefined, p.s); });
+    });
     add(c.date, '2100', c.totalAed - c.netAed, 'CN', c.id, c.no, 'Output VAT reversal');
   });
   list('receipts', r => r.status === 'posted').forEach(r => {
@@ -569,10 +623,14 @@ function postings() {
       add(r.date, '1120', r.amount, 'RV', r.id, r.no, 'PDC ' + (r.chqNo || ''));
       if (r.pdcStatus === 'cleared' && r.clearDate) { add(r.clearDate, r.acc, r.amount, 'RV', r.id, r.no, 'PDC cleared ' + (r.chqNo || '')); add(r.clearDate, '1120', -r.amount, 'RV', r.id, r.no, 'PDC cleared'); }
       if (r.pdcStatus === 'bounced' && r.bounceDate) { add(r.bounceDate, '1120', -r.amount, 'RV', r.id, r.no, 'PDC returned ' + (r.chqNo || '')); add(r.bounceDate, '1100', r.amount, 'RV', r.id, r.no, 'Cheque returned', r.custId); }
-    } else add(r.date, r.acc, r.amount, 'RV', r.id, r.no, 'Receipt ' + (r.chqNo || ''));
+    } else {
+      add(r.date, r.acc, r.amount, 'RV', r.id, r.no, 'Receipt ' + (r.chqNo || ''));
+      if (r.pdcStatus === 'bounced' && r.bounceDate) { add(r.bounceDate, r.acc, -r.amount, 'RV', r.id, r.no, 'Cheque returned unpaid ' + (r.chqNo || '')); add(r.bounceDate, '1100', r.amount, 'RV', r.id, r.no, 'Cheque returned', r.custId); }
+    }
   });
   list('writeoffs', w => w.status === 'posted').forEach(w => {
     add(w.date, '1100', -(w.net + w.vat), 'WO', w.id, w.ref, 'Bad debt written off', w.custId);
+    if (w.kind === 'fx') return add(w.date, '6210', w.net, 'WO', w.id, w.ref, 'Exchange difference on settlement');
     if (w.relief) { add(w.date, '6100', w.net, 'WO', w.id, w.ref, 'Bad debt'); add(w.date, '2100', w.vat, 'WO', w.id, w.ref, 'VAT bad debt relief (Art. 64)'); }
     else add(w.date, '6100', w.net + w.vat, 'WO', w.id, w.ref, 'Bad debt');
   });
@@ -581,7 +639,7 @@ function postings() {
     const s = b.kind === 'credit' ? -1 : 1, ref = b.no + (b.supNo ? ' / ' + b.supNo : '');
     add(b.date, '2000', -s * b.total, 'BILL', b.id, ref, b.kind === 'credit' ? 'Supplier credit note' : 'Supplier invoice', b.vendId);
     if (b.opening) { add(b.date, '3900', s * b.total, 'BILL', b.id, ref, 'Opening balance'); return; }
-    (b.lines || []).forEach(l => postPurchLine(add, b.date, l, s, 'BILL', b.id, ref));
+    (b.lines || []).forEach(l => { postPurchLine(add, b.date, l, s, 'BILL', b.id, ref); postAmort(add, l, lineBase('bills', b, l), b.id, ref, vendName(b.vendId)); });
   });
   list('payments', p => p.status === 'posted').forEach(p => {
     add(p.date, '2000', p.amount, 'PV', p.id, p.no, 'Payment', p.vendId);
@@ -595,18 +653,18 @@ function postings() {
     add(m.date, m.acc, -s * m.total, 'MV', m.id, m.no, (m.dir === 'in' ? 'Received from ' : 'Paid to ') + (m.payee || ''));
     (m.lines || []).forEach(l => {
       if (m.dir === 'in') { add(m.date, l.acc, -l.net, 'MV', m.id, m.no, l.desc); if (l.vat === 'SR') add(m.date, '2100', -l.vatAmt, 'MV', m.id, m.no, 'Output VAT'); }
-      else postPurchLine(add, m.date, l, 1, 'MV', m.id, m.no);
+      else { postPurchLine(add, m.date, l, 1, 'MV', m.id, m.no); postAmort(add, l, lineBase('money', m, l), m.id, m.no, m.payee); }
     });
   });
   list('transfers', t => t.status === 'posted').forEach(t => { add(t.date, t.to, t.amount, 'TR', t.id, t.no, t.memo || 'Transfer'); add(t.date, t.from, -t.amount, 'TR', t.id, t.no, t.memo || 'Transfer'); });
-  list('journals', j => j.status === 'posted').forEach(j => (j.lines || []).forEach(l => add(j.date, l.acc, num(l.dr) - num(l.cr), 'JV', j.id, j.no, l.desc || j.memo, l.party)));
+  list('journals', j => j.status === 'posted').forEach(j => (j.lines || []).forEach(l => { add(j.date, l.acc, num(l.dr) - num(l.cr), 'JV', j.id, j.no, l.desc || j.memo, l.party); if (num(l.dr) > num(l.cr)) postAmort(add, l, lineBase('journals', j, l), j.id, j.no, j.memo); }));
   // Fixed assets – opening, depreciation (straight-line, daily pro-rata per month), disposal
   list('assets', a => a.status !== 'draft').forEach(a => {
     const ref = a.tag || a.name;
     if (a.source === 'opening') { add(a.date, a.cat, a.cost, 'FA', a.id, ref, 'Opening asset'); add(a.date, '3900', -a.cost, 'FA', a.id, ref, 'Opening asset'); if (num(a.openAD)) { add(a.date, '1590', -a.openAD, 'FA', a.id, ref, 'Opening acc. depreciation'); add(a.date, '3900', num(a.openAD), 'FA', a.id, ref, 'Opening acc. depreciation'); } }
-    const sch = depSchedule(a, T);
-    sch.forEach(x => { add(x.d, '6080', x.v, 'DEP', a.id, ref, 'Depreciation ' + x.lbl); add(x.d, '1590', -x.v, 'DEP', a.id, ref, 'Depreciation ' + x.lbl); });
-    if (a.disposal && a.disposal.date && a.disposal.date <= T) {
+    const sch = depSchedule(a, '9999-12-31'); // full schedule: future months appear in future-period reports
+    sch.forEach(x => { add(x.d, '6080', x.v, 'DEP', a.id, ref, 'Depreciation ' + x.lbl, undefined, x.s); add(x.d, '1590', -x.v, 'DEP', a.id, ref, 'Depreciation ' + x.lbl, undefined, x.s); });
+    if (a.disposal && a.disposal.date) {
       const ad = r2(num(a.openAD) + sch.reduce((s, x) => s + x.v, 0)), nbv = r2(a.cost - ad), d = a.disposal.date;
       add(d, '1590', ad, 'FA', a.id, ref, 'Disposal'); add(d, a.cat, -a.cost, 'FA', a.id, ref, 'Disposal'); add(d, '4960', nbv, 'FA', a.id, ref, 'NBV of asset disposed');
     }
@@ -617,6 +675,9 @@ function postings() {
     add(v.to, '1160', -v.rec, 'VAT', v.id, 'VAT ' + v.label, 'VAT return – input tax closed');
     add(v.to, '2110', -(v.due - v.rec), 'VAT', v.id, 'VAT ' + v.label, 'Net VAT ' + (v.due - v.rec >= 0 ? 'payable' : 'refundable'));
   });
+  const ob = new Set(); list('journals', j => j.status === 'posted' && (j.lines || []).some(l => l.acc === '3900')).forEach(j => ob.add(j.id));
+  P.forEach(p => { if ((ob.has(p.id) && p.src === 'JV') || ((p.src === 'FA') && (p.memo || '').startsWith('Opening')) || p.a === '3900') p.ob = 1; });
+  P.forEach(p => { if (p.ob) return; if ((p.src === 'INV' && (S.invoices[p.id] || {}).opening) || (p.src === 'BILL' && (S.bills[p.id] || {}).opening)) p.ob = 1; });
   P.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   _pc = { v: VER, t: T, p: P };
   return P;
@@ -633,7 +694,7 @@ function spreadPeriod(from, to, amt) {
     const y = +cur.slice(0, 4), m = +cur.slice(5, 7), me = monthEnd(y, m), end = me < to ? me : to;
     const days = daysBetween(cur, end) + 1; const last = end === to;
     const v = last ? r2(amt - used) : r2(amt * days / total); used = r2(used + v);
-    out.push({ d: end, v, lbl: MON[m - 1] + ' ' + y }); cur = addDays(end, 1);
+    out.push({ d: end, s: cur, v, lbl: MON[m - 1] + ' ' + y }); cur = addDays(end, 1);
   }
   return out;
 }
@@ -649,14 +710,24 @@ function depSchedule(a, upTo) {
     if (end > upTo || (end === me && me > upTo)) break;
     const dim = +me.slice(8, 10), days = daysBetween(cur, end) + 1;
     let v = r2(monthly * days / dim); if (done + v > dep) v = r2(dep - done);
-    if (v > 0) { out.push({ d: end, v, lbl: MON[m - 1] + ' ' + y }); done = r2(done + v); }
+    if (v > 0) { out.push({ d: end, s: cur, v, lbl: MON[m - 1] + ' ' + y }); done = r2(done + v); }
     if (end === stop) break;
     cur = addDays(me, 1);
   }
   return out;
 }
+function accruedTo(parts, asOf) { // parts {d: period end, s: period start, v}; portion accrued by day up to asOf
+  return r2(parts.reduce((t, p) => p.d <= asOf ? t + p.v : p.s && p.s <= asOf ? t + Math.sign(p.v) * r2(Math.abs(p.v) * (daysBetween(p.s, asOf) + 1) / (daysBetween(p.s, p.d) + 1)) : t, 0));
+}
 function balances(from, to, filter) {
-  const b = {}; postings().forEach(p => { if ((!from || p.d >= from) && p.d <= to && (!filter || filter(p))) b[p.a] = r2((b[p.a] || 0) + p.v); });
+  const b = {}; postings().forEach(p => {
+    if (filter && !filter(p)) return; let v = p.v;
+    if (p.ps) { // release / depreciation / deferred revenue covering p.ps..p.d – accrue by day for partial periods
+      const lo = from && from > p.ps ? from : p.ps, hi = to < p.d ? to : p.d; if (hi < lo) return;
+      if (lo !== p.ps || hi !== p.d) v = Math.sign(p.v) * r2(Math.abs(p.v) * (daysBetween(lo, hi) + 1) / (daysBetween(p.ps, p.d) + 1));
+    } else if ((from && p.d < from) || p.d > to) return;
+    b[p.a] = r2((b[p.a] || 0) + v);
+  });
   return b;
 }
 const bal = (code, to, from) => balances(from, to)[code] || 0;
@@ -670,7 +741,7 @@ function fyRange(dateStr) {
 /* ---------- Receivables / payables ---------- */
 function invPaid(inv, asOf = '9999-12-31') {
   let p = 0;
-  list('receipts', r => r.status === 'posted' && r.date <= asOf && !(r.method === 'pdc' && r.pdcStatus === 'bounced' && r.bounceDate <= asOf)).forEach(r => (r.allocations || []).forEach(a => { if (a.invId === inv.id) p += num(a.amt); }));
+  list('receipts', r => r.status === 'posted' && r.date <= asOf && !(r.pdcStatus === 'bounced' && r.bounceDate && r.bounceDate <= asOf)).forEach(r => (r.allocations || []).forEach(a => { if (a.invId === inv.id) p += num(a.amt); }));
   list('creditnotes', c => c.status === 'issued' && c.invId === inv.id && c.date <= asOf).forEach(c => p += c.totalAed);
   list('writeoffs', w => w.status === 'posted' && w.invId === inv.id && w.date <= asOf).forEach(w => p += w.net + w.vat);
   return r2(p);
@@ -733,6 +804,16 @@ function vatPeriods() {
   }
   return out.slice(-12).reverse();
 }
+const vatAdjJournal = j => !(j.lines || []).some(l => l.acc === '3900' || l.acc === '2110'); // opening balances and VAT settlements are not return adjustments
+function vatChecks(from, to, R) {
+  const out = [], lb = balances(from, to, p => p.src !== 'VAT' && !(p.src === 'JV' && !vatAdjJournal(S.journals[p.id] || {}))), lo = r2(-(lb['2100'] || 0)), li = r2(lb['1160'] || 0);
+  if (Math.abs(lo - R.b12) > 0.02 || Math.abs(li - R.b13) > 0.02) out.push(['bad', 'Return does not agree with the ledger', `Ledger output VAT ${fmt(lo)} vs box 12 ${fmt(R.b12)}; ledger input VAT ${fmt(li)} vs box 13 ${fmt(R.b13)}. Review postings to 2100 / 1160 in this period before filing.`]);
+  const late = list('invoices', i => i.status === 'issued' && !i.opening && i.date >= from && i.date <= to && i.supplyDate && daysBetween(i.supplyDate, i.date) > 14);
+  if (late.length) out.push(['warn', `${late.length} invoice(s) issued more than 14 days after the date of supply`, 'Tax invoices must be issued within 14 days of supply (Art. 65). For one-off services the tax point may be the completion date, which can fall in an earlier period: ' + late.slice(0, 6).map(i => esc(i.no)).join(', ') + (late.length > 6 ? '…' : '') + '.']);
+  const adv = r2(list('receipts', r => r.status === 'posted' && r.date <= to && !(r.pdcStatus === 'bounced' && r.bounceDate <= to)).reduce((t, r) => { const used = (r.allocations || []).reduce((u, a) => { const i = S.invoices[a.invId]; return u + (i && i.date <= to ? num(a.amt) : 0); }, 0); return t + Math.max(0, r2(r.amount - used)); }, 0));
+  if (adv > 0.5) out.push(['warn', `AED ${fmt(adv)} received from customers with no invoice issued by ${fdate(to)}`, 'Payment received before a tax invoice creates a tax point (Art. 25/26). If any of this is an advance for services (not a refundable deposit), VAT of 5/105 is due in this period — issue the tax invoice dated on or before the receipt, or account for the VAT by journal to 2100.']);
+  return out;
+}
 function vatReport(from, to) {
   const C = company(); const E = {}; EMIRATES.forEach(e => E[e] = { amt: 0, vat: 0, adj: 0 });
   const R = { b1: E, b2: { amt: 0, vat: 0 }, b3: { amt: 0, vat: 0 }, b4: 0, b5: 0, b6: { amt: 0, vat: 0 }, b7: { amt: 0, vat: 0 }, b9: { amt: 0, vat: 0, adj: 0 }, b10: { amt: 0, vat: 0 }, detail: [] };
@@ -740,9 +821,9 @@ function vatReport(from, to) {
   const em = x => EMIRATES.includes(x) ? x : (C.emirate || 'Dubai');
   const det = (box, doc, ref, party, amt, vat) => R.detail.push({ box, d: doc.date, ref, party, amt: r2(amt), vat: r2(vat) });
   const salesLines = (doc, s, kind) => {
-    const fx = num(doc.fx) || 1; const e = em(doc.emirate); const pn = (S.customers[doc.custId] || {}).name || '';
-    (doc.lines || []).forEach(l => {
-      const a = r2(s * l.net * fx), v = r2(s * l.vatAmt * fx);
+    const e = em(doc.emirate); const pn = (S.customers[doc.custId] || {}).name || '';
+    aedLines(doc).forEach(({ l, a: a0, v: v0 }) => {
+      const a = r2(s * a0), v = r2(s * v0);
       if (l.vat === 'SR') { E[e].amt += a; E[e].vat += v; det('1' + 'abcdefg'[EMIRATES.indexOf(e)], doc, doc.no, pn, a, v); }
       else if (l.vat === 'ZR') { R.b4 += a; det('4', doc, doc.no, pn, a, 0); }
       else if (l.vat === 'EX') { R.b5 += a; det('5', doc, doc.no, pn, a, 0); }
@@ -761,14 +842,20 @@ function vatReport(from, to) {
   };
   list('bills', b => b.status === 'posted' && !b.opening && inP(b.date)).forEach(b => (b.lines || []).forEach(l => purchLine(b, l, b.kind === 'credit' ? -1 : 1, b.no + (b.supNo ? ' / ' + b.supNo : ''), (S.vendors[b.vendId] || {}).name)));
   list('money', m => m.status === 'posted' && inP(m.date)).forEach(m => (m.lines || []).forEach(l => {
-    if (m.dir === 'in') { if (l.vat === 'SR') { const e = em(C.emirate); E[e].amt += l.net; E[e].vat += l.vatAmt; det('1' + 'abcdefg'[EMIRATES.indexOf(e)], m, m.no, m.payee, l.net, l.vatAmt); } else if (l.vat === 'ZR') R.b4 += l.net; else if (l.vat === 'EX') R.b5 += l.net; }
+    if (m.dir === 'in') { if (l.vat === 'SR') { const e = em(C.emirate); E[e].amt += l.net; E[e].vat += l.vatAmt; det('1' + 'abcdefg'[EMIRATES.indexOf(e)], m, m.no, m.payee, l.net, l.vatAmt); } else if (l.vat === 'ZR') { R.b4 += l.net; det('4', m, m.no, m.payee, l.net, 0); } else if (l.vat === 'EX') { R.b5 += l.net; det('5', m, m.no, m.payee, l.net, 0); } }
     else purchLine(m, l, 1, m.no, m.payee);
+  }));
+  // manual journals on the VAT accounts – reported in the adjustment columns so the return always equals the ledger
+  list('journals', j => j.status === 'posted' && inP(j.date) && vatAdjJournal(j)).forEach(j => (j.lines || []).forEach(l => {
+    const v = r2(num(l.dr) - num(l.cr)); if (!v) return;
+    if (l.acc === '2100') { const e = em(C.emirate); E[e].adj += -v; det('1' + 'abcdefg'[EMIRATES.indexOf(e)] + ' adj', j, j.no, l.desc || j.memo, 0, -v); }
+    if (l.acc === '1160') { R.b9.adj += v; det('9 adj', j, j.no, l.desc || j.memo, 0, v); }
   }));
   let a8 = 0, v8 = 0; EMIRATES.forEach(e => { E[e].amt = r2(E[e].amt); E[e].vat = r2(E[e].vat); E[e].adj = r2(E[e].adj); a8 += E[e].amt; v8 += E[e].vat + E[e].adj; });
   a8 += R.b2.amt + R.b3.amt + R.b4 + R.b5 + R.b6.amt + R.b7.amt; v8 += R.b2.vat + R.b3.vat + R.b6.vat + R.b7.vat;
   R.b8 = { amt: r2(a8), vat: r2(v8) }; ['b3', 'b6', 'b9', 'b10'].forEach(k => { R[k].amt = r2(R[k].amt); R[k].vat = r2(R[k].vat); });
   R.b4 = r2(R.b4); R.b5 = r2(R.b5);
-  R.b11 = { amt: r2(R.b9.amt + R.b10.amt), vat: r2(R.b9.vat + R.b9.adj + R.b10.vat) };
+  R.b9.adj = r2(R.b9.adj); R.b11 = { amt: r2(R.b9.amt + R.b10.amt), vat: r2(R.b9.vat + R.b9.adj + R.b10.vat) };
   R.b12 = R.b8.vat; R.b13 = R.b11.vat; R.b14 = r2(R.b12 - R.b13);
   return R;
 }
@@ -798,17 +885,22 @@ function gratuity(e, asOf) {
   const yrs = (daysBetween(e.joinDate, end) + 1) / 365; const daily = num(e.basic) / 30;
   let amt = daily * (21 * Math.min(yrs, 5) + 30 * Math.max(0, yrs - 5));
   amt = Math.min(amt, num(e.basic) * 24);
-  return { yrs, amt: r2(amt), eligible: yrs >= 1 };
+  const left = e.status === 'left' && !!e.leaveDate && e.leaveDate <= asOf;
+  if (left && yrs < 1) amt = 0; // no entitlement below one year of continuous service
+  return { yrs, amt: r2(amt), eligible: yrs >= 1, left };
 }
+const eosbObligation = T => r2(list('employees').reduce((s, e) => { const g = gratuity(e, T); return s + (g.left ? 0 : g.amt); }, 0)); // leavers are settled and drop out of the provision
 
 /* ---------- Amount in words ---------- */
-function words(n) {
+const CUR_WORDS = { AED: ['UAE Dirhams', 'Fils'], USD: ['US Dollars', 'Cents'], EUR: ['Euros', 'Cents'], GBP: ['Pounds Sterling', 'Pence'], SAR: ['Saudi Riyals', 'Halalas'], INR: ['Indian Rupees', 'Paise'], OMR: ['Omani Rials', 'Baisa'], QAR: ['Qatari Riyals', 'Dirhams'], KWD: ['Kuwaiti Dinars', 'Fils'], BHD: ['Bahraini Dinars', 'Fils'] };
+function words(n, cur) {
   const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
   const t = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
   const h = x => { let s = ''; if (x >= 100) { s += a[Math.floor(x / 100)] + ' Hundred'; x %= 100; if (x) s += ' and '; } if (x >= 20) { s += t[Math.floor(x / 10)]; if (x % 10) s += '-' + a[x % 10]; } else if (x) s += a[x]; return s; };
   const w = x => { if (!x) return 'Zero'; const parts = [[1e9, 'Billion'], [1e6, 'Million'], [1e3, 'Thousand']]; let s = ''; for (const [v, l] of parts) if (x >= v) { s += h(Math.floor(x / v)) + ' ' + l + ' '; x %= v; } if (x) s += h(x); return s.trim(); };
   n = r2(Math.abs(n)); const d = Math.floor(n), f = Math.round((n - d) * 100);
-  return 'UAE Dirhams ' + w(d) + (f ? ' and ' + w(f) + ' Fils' : '') + ' Only';
+  const [U, F] = CUR_WORDS[cur || 'AED'] || [cur, 'cents'];
+  return U + ' ' + w(d) + (f ? ' and ' + w(f) + ' ' + F : '') + ' Only';
 }
 
 /* ================= Documents: letterhead PDF + HTML preview ================= */
@@ -981,16 +1073,16 @@ function invoiceModel(inv) {
   else if (inv.period) meta.push(['Service period', inv.period]);
   meta.push(['Payment due', fdate(inv.due)]); if (inv.lpo) meta.push(['Customer PO / Ref', inv.lpo]); if (fc) meta.push(['Currency / Rate', `${cur} @ ${num(inv.fx)} AED`]);
   const totals = [['Total excluding VAT', `${cur} ${fmt(inv.net)}`]]; if (inv.disc) totals.unshift(['Discount included', `${cur} ${fmt(inv.disc)}`]);
-  totals.push(['VAT @ 5%', `${cur} ${fmt(inv.vat)}`]);
+  totals.push([(inv.lines || []).some(l => l.vat === 'SR') ? 'VAT @ 5%' : 'VAT', `${cur} ${fmt(inv.vat)}`]);
   if (fc) { totals.push(['VAT in AED', 'AED ' + fmt(inv.vatAed)]); totals.push(['Total in AED', 'AED ' + fmt(inv.totalAed)]); }
   totals.push([`Total amount payable`, `${cur} ${fmt(inv.total)}`, 1]);
   const zr = (inv.lines || []).some(l => l.vat === 'ZR'), os = (inv.lines || []).some(l => l.vat === 'OS');
   const bank = [C.bankName && 'Bank: ' + C.bankName, C.accName && 'Account name: ' + C.accName, C.iban && 'IBAN: ' + C.iban, C.swift && 'SWIFT: ' + C.swift].filter(Boolean).join('   •   ');
   return {
-    title: inv.status === 'draft' ? 'TAX INVOICE (DRAFT)' : 'TAX INVOICE', subtitle: C.name, subtitle2: 'Supplier TRN: ' + (C.trn || '—') + (C.licence ? '   •   Trade licence: ' + C.licence : ''),
-    blocks: [custBlock(cust, snap)], meta, table: salesLinesTable(inv), totals, words: words(inv.totalAed),
+    title: inv.opening ? 'INVOICE BROUGHT FORWARD (OPENING BALANCE)' : inv.status === 'draft' ? 'TAX INVOICE (DRAFT)' : 'TAX INVOICE', subtitle: C.name, subtitle2: 'Supplier TRN: ' + (C.trn || '—') + (C.licence ? '   •   Trade licence: ' + C.licence : ''),
+    blocks: [custBlock(cust, snap)], meta, table: salesLinesTable(inv), totals, words: words(inv.total, cur),
     notes: [['VAT treatment', [zr ? 'Zero-rated supplies are charged VAT at 0% under Federal Decree-Law No. 8 of 2017.' : '', os ? 'Items marked O/S are disbursements / out-of-scope amounts recharged at cost.' : ''].filter(Boolean).join(' ')], ['Notes', inv.notes], ['Payment details', bank], ['Terms', C.invTerms]],
-    cg: 'This is a computer-generated tax invoice issued in accordance with Federal Decree-Law No. 8 of 2017 on Value Added Tax and its Executive Regulation, and is valid without signature or company stamp. Please quote the invoice number with your payment and notify us of any discrepancy within 7 days of receipt.', docRef: inv.no
+    cg: inv.opening ? 'Balance brought forward from an invoice issued before these books were started; this is a statement of an existing balance, not a new tax invoice.' : 'This is a computer-generated tax invoice issued in accordance with Federal Decree-Law No. 8 of 2017 on Value Added Tax and its Executive Regulation, and is valid without signature or company stamp. Please quote the invoice number with your payment and notify us of any discrepancy within 7 days of receipt.', docRef: inv.no
   };
 }
 function creditNoteModel(cn) {
@@ -998,10 +1090,13 @@ function creditNoteModel(cn) {
   return {
     title: cn.status === 'draft' ? 'TAX CREDIT NOTE (DRAFT)' : 'TAX CREDIT NOTE', subtitle: C.name, subtitle2: 'Supplier TRN: ' + (C.trn || '—'),
     blocks: [custBlock(cust, cn.custSnap)],
-    meta: [['Credit note no.', cn.no || 'DRAFT'], ['Date of issue', fdate(cn.date)], ['Original tax invoice', inv.no || '—'], ['Original invoice date', fdate(inv.date)]],
+    meta: [['Credit note no.', cn.no || 'DRAFT'], ['Date of issue', fdate(cn.date)], ['Original tax invoice', inv.no || '—'], ['Original invoice date', fdate(inv.date)], ...(cur !== 'AED' ? [['Currency / Rate', `${cur} @ ${num(cn.fx)} AED`]] : [])],
     table: salesLinesTable(cn),
-    totals: [['Value of supply adjusted', `${cur} ${fmt(cn.net)}`], ['VAT adjusted @ 5%', `${cur} ${fmt(cn.vat)}`], ['Total credit', `${cur} ${fmt(cn.total)}`, 1]],
-    words: words(cn.totalAed), notes: [['Reason for credit note', cn.reason], ['Notes', cn.notes]],
+    totals: (() => { const prior = list('creditnotes', x => x.status === 'issued' && x.invId === cn.invId && x.id !== cn.id && (x.date < cn.date || (x.date === cn.date && (x.no || '') < (cn.no || '~')))).reduce((s, x) => s + num(x.net), 0);
+      const t = [['Value of supply on original invoice', `${cur} ${fmt(inv.net)}`], ...(prior ? [['Previously credited', `${cur} ${fmt(-prior)}`]] : []), ['Corrected value of supply', `${cur} ${fmt(num(inv.net) - prior - cn.net)}`], ['Difference – value adjusted', `${cur} ${fmt(cn.net)}`], ['VAT on the difference @ 5%', `${cur} ${fmt(cn.vat)}`]];
+      if (cur !== 'AED') { t.push(['VAT adjusted in AED', 'AED ' + fmt(cn.vatAed)]); t.push(['Total credit in AED', 'AED ' + fmt(cn.totalAed)]); }
+      t.push(['Total credit', `${cur} ${fmt(cn.total)}`, 1]); return t; })(),
+    words: words(cn.total, cur), notes: [['Reason for credit note', cn.reason], ['Notes', cn.notes]],
     cg: 'This is a computer-generated tax credit note issued under Article 60 of the Executive Regulation of the UAE VAT Law and is valid without signature or company stamp. The VAT adjustment shown is reported in the tax period in which this credit note is issued.', docRef: cn.no
   };
 }
@@ -1097,6 +1192,7 @@ const IC = {
   emp: '<circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', vat: '<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
   ct: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', rep: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', cog: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.6 1.6 0 00-2.7 1.1V21a2 2 0 11-4 0v-.1a1.6 1.6 0 00-2.7-1.1l-.1.1a2 2 0 11-2.8-2.8l.1-.1A1.6 1.6 0 003 15.4H3a2 2 0 110-4h.1a1.6 1.6 0 001.1-2.7l-.1-.1a2 2 0 112.8-2.8l.1.1A1.6 1.6 0 009.6 4.6V3a2 2 0 114 0v.1a1.6 1.6 0 002.7 1.1l.1-.1a2 2 0 112.8 2.8l-.1.1a1.6 1.6 0 001.1 2.7H21a2 2 0 110 4h-.1a1.6 1.6 0 00-1.5 1.3z"/>',
   quote: '<path d="M7 3h10a2 2 0 012 2v16l-4-2-3 2-3-2-4 2V5a2 2 0 012-2z"/><path d="M9 8h6M9 12h4"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 15h3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', pdf: '<path d="M6 2h9l5 5v15H6z"/><path d="M9 15l3 3 3-3M12 10v8"/>', menu: '<path d="M3 6h18M3 12h18M3 18h18"/>', truck: '<path d="M1 4h14v12H1zM15 9h4l3 3v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>'
 };
 const ico = k => `<svg viewBox="0 0 24 24">${IC[k] || ''}</svg>`;
@@ -1105,7 +1201,7 @@ const NAV = [
   ['Sales'], ['quotes', 'Quotations', 'quote'], ['invoices', 'Tax Invoices', 'inv'], ['billing', 'Warehouse Billing Run', 'box'], ['creditnotes', 'Credit Notes', 'cn'], ['receipts', 'Receipts & PDCs', 'in'], ['customers', 'Customers', 'users'],
   ['Purchases'], ['bills', 'Supplier Bills', 'bill'], ['payments', 'Supplier Payments', 'out'], ['vendors', 'Suppliers', 'truck'],
   ['Banking'], ['banking', 'Bank & Cash', 'bank'], ['money', 'Expenses & Vouchers', 'cash'],
-  ['Accounting'], ['journals', 'Journal Entries', 'jv'], ['accounts', 'Chart of Accounts', 'coa'], ['assets', 'Fixed Assets', 'asset'], ['employees', 'Staff & Gratuity', 'emp'],
+  ['Accounting'], ['journals', 'Journal Entries', 'jv'], ['accounts', 'Chart of Accounts', 'coa'], ['assets', 'Fixed Assets', 'asset'], ['prepay', 'Prepayments', 'cal'], ['employees', 'Staff & Gratuity', 'emp'],
   ['Tax & Reports'], ['vat', 'VAT Return (201)', 'vat'], ['ct', 'Corporate Tax', 'ct'], ['reports', 'Financial Reports', 'rep'],
   ['Setup'], ['company', 'Company & Settings', 'cog']
 ];
@@ -1234,15 +1330,15 @@ async function fbDiag() {
   el.innerHTML = `<div class="sect" style="margin-top:0">Diagnosis</div>` +
     line(true, `Signed in as <b>${esc(em)}</b>`) +
     line(ad === 'yes' || ac === 'yes', ad === 'yes' ? `<b>admins/${esc(em)}</b> exists — you count as an accountant` : ac === 'yes' ? `<b>accountants/${esc(em)}</b> exists` : `No document named <b>${esc(em)}</b> in <code>admins</code> or <code>accountants</code> (admins: ${ad}, accountants: ${ac}). The document ID must be this exact email, all lowercase.`) +
-    line(bk === 'allowed', bk === 'allowed' ? 'Accounting data is readable — reload the page' : `Reading <code>acc/books</code> is <b>${esc(bk)}</b> — the accounting rules below are not published yet, or were pasted outside <code>match /databases/{database}/documents { … }</code>.`) +
+    line(bk === 'allowed', bk === 'allowed' ? 'Accounting data is readable — reload the page' : `Reading <code>acc/books</code> is <b>${esc(bk)}</b> — the accounting rules below are not published yet, or were pasted outside <code>match /databases/{db}/documents { … }</code>.`) +
     `<div class="row" style="margin-top:6px"><button class="btn pri" onclick="location.reload()">Check again</button></div>`;
 }
 function firestoreRulesHelp() {
-  return `<div class="sect">Firestore rules for the accounts</div><div class="small muted">In Firebase console → Firestore → Rules, add this block inside <code>match /databases/{database}/documents { … }</code>, then add each accountant's email as a document id in a new <code>accountants</code> collection (admins already have access).</div>
+  return `<div class="sect">Firestore rules for the accounts</div><div class="small muted">In Firebase console → Firestore → Rules, add this block inside <code>match /databases/{db}/documents { … }</code>, then add each accountant's email as a document id in a new <code>accountants</code> collection (admins already have access).</div>
   <pre style="background:#0f1d33;color:#e6f6fa;padding:12px;border-radius:10px;overflow:auto;font-size:12px">function isAccountant() {
   return request.auth != null &amp;&amp; (
-    exists(/databases/$(database)/documents/admins/$(request.auth.token.email)) ||
-    exists(/databases/$(database)/documents/accountants/$(request.auth.token.email)));
+    exists(/databases/$(db)/documents/admins/$(request.auth.token.email)) ||
+    exists(/databases/$(db)/documents/accountants/$(request.auth.token.email)));
 }
 match /acc/{path=**} {
   allow read, write: if isAccountant();
@@ -1323,6 +1419,7 @@ VIEWS.dashboard = {
     const ag = aging('ar', T); const agT = [0, 0, 0, 0, 0, 0]; ag.forEach(r => r.b.forEach((v, i) => agT[i] += v)); const agMax = Math.max(1, ...agT);
     // compliance
     const alerts = [];
+    { const bl = (S.meta.backupLog || {}).at, n = Object.values(S.invoices).length + Object.values(S.receipts).length; if (n && (!bl || daysBetween(bl.slice(0, 10), today()) > 7)) alerts.push(['warn', bl ? `Last backup ${daysBetween(bl.slice(0, 10), today())} days ago` : 'No backup downloaded yet', 'Firebase\'s free plan keeps no backups of its own. Download a full backup weekly from Company & Settings → Data, backup & storage, and keep it off this computer (e.g. Google Drive or a USB drive).']); }
     if (!C.trn) alerts.push(['bad', 'VAT TRN missing', 'Add your 15-digit TRN in Company & Settings. A tax invoice must show the supplier TRN.']);
     const filed = new Set(list('vatreturns', v => v.status === 'filed').map(v => v.to));
     vatPeriods().filter(p => p.to < T && !filed.has(p.to) && (!C.goLive || p.to >= C.goLive) && !(C.vatSkip || []).includes(p.to)).slice(0, 2).forEach(p => alerts.push([p.due < T ? 'bad' : 'warn', `VAT return ${p.label} ${p.due < T ? 'overdue' : 'due ' + fdate(p.due)}`, 'File on EmaraTax and record it under VAT Return to lock the period. Due 28 days after the period end.']));
@@ -1330,6 +1427,7 @@ VIEWS.dashboard = {
     if (late) alerts.push(['warn', `${late} tax invoice(s) issued more than 14 days after the date of supply`, 'Article 67 of the VAT Law requires a tax invoice within 14 days of the date of supply.']);
     const noTrn = list('customers', c => c.vatReg && !c.trn).length; if (noTrn) alerts.push(['warn', `${noTrn} VAT-registered customer(s) without a TRN`, 'Record the recipient TRN so it prints on the tax invoice.']);
     const drafts = list('invoices', i => i.status === 'draft').length; if (drafts) alerts.push(['info', `${drafts} draft invoice(s) awaiting issue`, 'Drafts are not posted to the ledger or VAT until issued.']);
+    { const T0 = today(), un = r2(prepayLedger(T0) - prepaySchedules(T0).filter(x => x.sched).reduce((s, x) => s + x.remaining, 0)); if (Math.abs(un) > .5) alerts.push(['warn', `AED ${fmt(un)} in prepayments has no release schedule`, 'Set the period each prepaid amount covers under Accounting → Prepayments so it is expensed monthly (accrual basis, IFRS for SMEs).']); }
     const nodoc = missingVatDocs(fy.from); if (nodoc.length) alerts.push(['warn', `${nodoc.length} purchase(s) claim input VAT with no supplier tax invoice attached`, 'Input tax can only be recovered with the supplier\'s tax invoice on file (Art. 55, VAT Law). Open Supplier Bills → filter "Missing tax invoice".']);
     const qfu = list('quotes', q => ['draft', 'sent'].includes(qStatus(q)) && q.followUp && q.followUp <= T); if (qfu.length) alerts.push(['info', `${qfu.length} quotation follow-up(s) due`, qfu.slice(0, 3).map(q => q.no + ' · ' + qName(q)).join(', ') + ' — see Quotations.']);
     const qacc = list('quotes', q => qStatus(q) === 'accepted'); if (qacc.length) alerts.push(['good', `${qacc.length} accepted quotation(s) awaiting move-in`, qacc.slice(0, 3).map(q => qName(q) + ((q.st || {}).start ? ' · ' + fdate(q.st.start) : '')).join(', ')]);
@@ -1445,7 +1543,10 @@ function bindLines(root, doc, kind, onTotals) {
     if (f === 'vatAmt') l.vatManual = true; if (f === 'vat' || f === 'net') l.vatManual = false;
     if (f === 'svc' && change) { const s = services().find(x => x.code === v); if (s) { l.desc = s.name; l.unit = s.unit; l.rate = s.rate; l.acc = s.acc; if (l.qty === '' || l.qty == null) l.qty = 1; } draw(); return; }
     if (f === 'dr' && num(v)) { l.cr = ''; } if (f === 'cr' && num(v)) { l.dr = ''; }
-    if (change && (f === 'vat' || f === 'dr' || f === 'cr')) { draw(); return; }
+    if (change && f === 'acc' && kind !== 'sales') amDefaults(l, tb);
+    if (f === 'amAcc') l.amAuto = false;
+    if (change && f === 'desc' && l.amAuto && isPrepay(l.acc)) { const g = guessAmAcc(l); if (g !== '6120' && g !== l.amAcc) { l.amAcc = g; draw(); return; } }
+    if (change && (f === 'vat' || f === 'dr' || f === 'cr' || (kind !== 'sales' && ['acc', 'amFrom', 'amTo', 'amAcc', 'net'].includes(f) && (isPrepay(l.acc) || f === 'acc')))) { draw(); return; }
     const out = tr.querySelector('.out'); if (out && kind === 'sales') out.textContent = fmt(num(l.qty) * num(l.rate) - num(l.disc));
     if (out && kind !== 'sales' && kind !== 'journal') { if (!l.vatManual) { l.vatAmt = r2(num(l.net) * ((PURCH_VAT[l.vat] || {}).r || 0)); const vi = tr.querySelector('[data-f=vatAmt]'); if (vi && document.activeElement !== vi) vi.value = l.vatAmt; } out.textContent = fmt(num(l.net) + num(l.vatAmt)); }
     onTotals();
@@ -1483,7 +1584,7 @@ function invoiceForm(id, custId, preset) {
     title: id ? 'Edit draft invoice' : 'New tax invoice', body: `
     <div class="fg" id="hf">${`<label class="f s2">Customer<select data-k="custId"><option value="">Select customer…</option>${custOpts(inv.custId)}</select></label>`}${fDate('Invoice date', 'date', inv.date)}${fDate('Date of supply', 'supplyDate', inv.supplyDate)}
     ${fDate('Payment due', 'due', inv.due)}${fText('Customer PO / reference', 'lpo', inv.lpo)}${fSel('Currency', 'currency', inv.currency, ['AED', 'USD', 'EUR', 'GBP', 'SAR', 'INR'])}${fNum('Exchange rate to AED', 'fx', inv.fx)}
-    ${fSel('Place of supply (VAT 201 box 1)', 'emirate', inv.emirate, EMIRATES)}${fChk('Opening balance invoice (pre go-live, no VAT posting)', 'opening', inv.opening, { cls: 's3' })}</div>
+    ${fSel('Emirate of our establishment (VAT 201 box 1)', 'emirate', inv.emirate, EMIRATES)}${fChk('Opening balance invoice (pre go-live, no VAT posting)', 'opening', inv.opening, { cls: 's3' })}</div>
     <div class="sect">Services supplied</div>
     <div id="lines"><table class="li"><thead><tr><th>Service</th><th>Description</th><th>Qty</th><th>Unit</th><th>Rate</th><th>Discount</th><th>VAT</th><th>Revenue account</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody></tbody></table>
     <button class="btn sm" data-addline style="margin-top:6px">${ico('plus')}Add line</button></div>
@@ -1514,6 +1615,7 @@ function invoiceForm(id, custId, preset) {
         if (!inv.lines.length) return toast('Add at least one line', 1), false;
         if (inv.lines.some(l => !l.desc)) return toast('Every line needs a description', 1), false;
         if (inv.recog && inv.recog.on && (!inv.recog.from || !inv.recog.to || inv.recog.to < inv.recog.from)) return toast('Enter a valid service period for revenue recognition', 1), false;
+        if (inv.recog && inv.recog.on && company().lockDate && inv.recog.from <= company().lockDate) return toast('The service period starts in a locked period (up to ' + fdate(company().lockDate) + '). Start it after the lock date.', 1), false;
         if (!(num(inv.fx) > 0)) return toast('Exchange rate must be greater than zero', 1), false;
         return true;
       };
@@ -1527,8 +1629,10 @@ function invoiceForm(id, custId, preset) {
 async function issueInvoice(inv) {
   if (!lockOK(inv.date)) return;
   const c = S.customers[inv.custId]; if (!company().trn && !inv.opening) { if (!(await confirmDlg('Supplier TRN missing', 'Your company TRN is not set, so this tax invoice would not meet FTA requirements. Issue anyway?', 'Issue anyway'))) return; }
+  if (c && c.vatReg && !c.trn && !inv.opening) return toast('This customer is marked VAT-registered but has no TRN. Add the TRN to the customer (or untick "VAT registered") before issuing — the recipient TRN must appear on the tax invoice (Art. 59).', 1);
   inv = clone(inv); calcSales(inv);
-  inv.no = nextNo('invoices', 'INV', inv.date); inv.status = 'issued'; inv.issuedAt = new Date().toISOString();
+  if (!lockGuard('invoices', { ...inv, status: 'issued', no: 'X' }, inv.id)) return;
+  inv.no = inv.opening ? nextNo('invoices', 'OB', inv.date) : await claimNo('invoices', 'INV', inv.date); inv.status = 'issued'; inv.issuedAt = new Date().toISOString();
   inv.custSnap = { name: c.name, address: c.address, emirate: c.emirate, country: c.country, trn: c.trn, phone: c.phone, email: c.email };
   await Store.save('invoices', inv); toast('Tax invoice ' + inv.no + ' issued'); invoiceView(inv.id);
 }
@@ -1536,7 +1640,7 @@ function invoiceView(id) {
   const i = S.invoices[id]; if (!i) return; const st = invStatus(i), bal = invBal(i);
   const pays = []; list('receipts', r => r.status === 'posted').forEach(r => (r.allocations || []).forEach(a => { if (a.invId === id && num(a.amt)) pays.push([fdate(r.date), r.no, 'Receipt' + (r.method === 'pdc' ? ' (PDC ' + r.pdcStatus + ')' : ''), a.amt]); }));
   list('creditnotes', c => c.invId === id && c.status === 'issued').forEach(c => pays.push([fdate(c.date), c.no, 'Credit note', c.totalAed]));
-  list('writeoffs', w => w.invId === id && w.status === 'posted').forEach(w => pays.push([fdate(w.date), w.ref, 'Bad debt write-off', w.net + w.vat]));
+  list('writeoffs', w => w.invId === id && w.status === 'posted').forEach(w => pays.push([fdate(w.date), w.ref, w.kind === 'fx' ? 'Exchange difference' : 'Bad debt write-off', w.net + w.vat]));
   const canWO = i.status === 'issued' && bal > 0 && i.due && daysBetween(i.due, today()) >= 0;
   Modal.open({
     title: `${i.no ? 'Tax invoice ' + esc(i.no) : 'Draft invoice'} ${pill(st)}`, body: `
@@ -1544,7 +1648,7 @@ function invoiceView(id) {
       ${pays.length ? `<table class="t" style="margin-bottom:14px"><thead><tr><th>Date</th><th>Ref</th><th>Type</th><th class="n">Amount</th></tr></thead><tbody>${pays.map(p => `<tr><td>${p[0]}</td><td>${esc(p[1])}</td><td>${p[2]}</td><td class="n">${fmt(p[3])}</td></tr>`).join('')}</tbody></table>` : ''}
       ${attSection('invoices', id)}<div style="height:12px"></div>${previewDoc(invoiceModel(i))}${auditLine(i)}`,
     foot: i.status === 'draft' ? `<button class="btn" onclick="invoiceForm('${id}')">Edit</button><span class="grow"></span><button class="btn" id="ipdf">${ico('pdf')}PDF</button><button class="btn pri" id="iiss">Issue invoice</button>`
-      : `${i.src === 'wms' ? '<span class="pill info" title="Issued in the warehouse system">From WMS</span>' : '<button class="btn" id="idup">Duplicate</button>'}<button class="btn" id="ixml" title="UBL 2.1 / PINT AE draft for ASP onboarding">E-invoice XML</button>${canWO ? `<button class="btn dng" id="iwo">Write off</button>` : ''}<span class="grow"></span>${bal > 0 ? `<button class="btn" id="icn">Credit note</button><button class="btn" id="ircv">Receive payment</button>` : ''}<button class="btn pri" id="ipdf">${ico('pdf')}Download PDF</button>`,
+      : `${i.src === 'wms' ? '<span class="pill info" title="Issued in the warehouse system">From WMS</span>' : '<button class="btn" id="idup">Duplicate</button>'}<button class="btn" id="ixml" title="UBL 2.1 / PINT AE draft for ASP onboarding">E-invoice XML</button>${canWO ? `<button class="btn dng" id="iwo">Write off</button>` : ''}${(i.currency || 'AED') !== 'AED' && Math.abs(bal) > 0.004 && pays.length ? `<button class="btn" id="ifx" title="Settle the remaining balance as a realised exchange gain / loss (6210)">Exchange difference</button>` : ''}<span class="grow"></span>${bal > 0 ? `<button class="btn" id="icn">Credit note</button><button class="btn" id="ircv">Receive payment</button>` : ''}<button class="btn pri" id="ipdf">${ico('pdf')}Download PDF</button>`,
     mount(m) {
       $('#ipdf', m).onclick = () => downloadPDF(invoiceModel(i), `${i.no || 'DRAFT'}_${(custName(i.custId)).replace(/\W+/g, '_').slice(0, 30)}.pdf`);
       if ($('#iiss', m)) $('#iiss', m).onclick = () => issueInvoice(i);
@@ -1553,6 +1657,10 @@ function invoiceView(id) {
       if ($('#ircv', m)) $('#ircv', m).onclick = () => receiptForm(null, i.custId, id);
       if ($('#ixml', m)) $('#ixml', m).onclick = () => saveFile(`${i.no}.xml`, ublXML(i));
       if ($('#iwo', m)) $('#iwo', m).onclick = () => writeOffForm(id);
+      if ($('#ifx', m)) $('#ifx', m).onclick = async () => {
+        const v = await promptDlg('Realised exchange difference — ' + esc(i.no), `<div class="small muted">The customer paid in AED and the invoice is in ${esc(i.currency)}. The remaining AED ${fmt(bal)} is posted as a realised exchange ${bal > 0 ? 'loss' : 'gain'} to 6210 (IFRS for SMEs s.30) and the invoice is closed. VAT is not affected.</div>${fDate('Date', 'date', today())}`, 'Post');
+        if (!v || !lockOK(v.date)) return; try { await Store.save('writeoffs', { id: uid(), kind: 'fx', status: 'posted', date: v.date, invId: id, custId: i.custId, ref: i.no, net: bal, vat: 0, relief: false }); } catch (e) { return; } toast('Exchange difference posted'); invoiceView(id);
+      };
     }
   });
 }
@@ -1562,6 +1670,7 @@ async function writeOffForm(invId) {
   const v = await promptDlg('Write off bad debt — ' + i.no, `<div class="muted small">Outstanding AED ${fmt(bal)} (net ${fmt(net)} + VAT ${fmt(vat)}). Overdue ${Math.floor(months)} months.</div>${fDate('Write-off date', 'date', today())}
     ${fChk('Claim VAT bad debt relief (Art. 64 VAT Law)', 'relief', reliefOK, { a: { disabled: !reliefOK } })}<div class="small muted">${reliefOK ? 'Conditions: supply made and VAT paid; consideration written off in the accounts; more than 6 months past due date; customer notified in writing of the write-off. Keep the notification on file.' : 'Relief is only available once the debt is more than 6 months past its due date.'}</div>`, 'Write off');
   if (!v) return; if (!lockOK(v.date)) return;
+  if (v.relief && daysBetween(i.due || i.date, v.date) / 30.4 < 6) return toast('VAT bad-debt relief needs the debt to be more than 6 months past due on the write-off date (' + fdate(addDays(i.due || i.date, 183)) + ' or later)', 1);
   await Store.save('writeoffs', { id: uid(), status: 'posted', date: v.date, invId, custId: i.custId, ref: i.no, net: v.relief ? net : r2(net + vat), vat: v.relief ? vat : 0, relief: !!v.relief });
   toast('Bad debt written off'); invoiceView(invId);
 }
@@ -1676,12 +1785,12 @@ function creditNoteForm(id, invId) {
       const totals = () => { Object.assign(cn, vals(hf)); calcSales(cn); $('#tots', m).innerHTML = `<div><span>Value adjusted</span><b>${fmt(cn.net)}</b></div><div><span>VAT adjusted</span><b>${fmt(cn.vat)}</b></div><div class="g"><span>Total credit</span><span>${cn.currency} ${fmt(cn.total)}</span></div>`; };
       bindLines($('#lines', m), cn, 'sales', totals);
       hf.addEventListener('change', e => { if (e.target.dataset.k === 'invId') { const i = S.invoices[e.target.value]; if (i) { Object.assign(cn, { custId: i.custId, currency: i.currency, fx: i.fx, emirate: i.emirate, lines: clone(i.lines) }); Modal.close(); creditNoteForm(null, i.id); } } totals(); });
-      const ok = () => { totals(); cn.lines = cn.lines.filter(l => num(l.rate)); calcSales(cn); cn.reason = cn.reason || cn.reasonCode; if (!cn.invId) return toast('Select the original invoice', 1), false; if (!cn.lines.length || cn.total <= 0) return toast('Credit amount must be more than zero', 1), false; const i = S.invoices[cn.invId]; if (cn.totalAed > i.totalAed + 0.01) return toast('Credit exceeds the original invoice total', 1), false; return true; };
+      const ok = () => { totals(); cn.lines = cn.lines.filter(l => num(l.rate)); calcSales(cn); cn.reason = cn.reason || cn.reasonCode; if (!cn.invId) return toast('Select the original invoice', 1), false; if (!cn.lines.length || cn.total <= 0) return toast('Credit amount must be more than zero', 1), false; const i = S.invoices[cn.invId]; const prior = r2(list('creditnotes', x => x.status === 'issued' && x.invId === cn.invId && x.id !== cn.id).reduce((s, x) => s + x.totalAed, 0)); if (cn.totalAed + prior > i.totalAed + 0.01) return toast(prior ? `Credit notes would exceed the invoice: AED ${fmt(prior)} already credited of AED ${fmt(i.totalAed)}` : 'Credit exceeds the original invoice total', 1), false; return true; };
       $('#csave', m).onclick = async () => { if (!ok()) return; await Store.save('creditnotes', cn); Modal.close(); toast('Draft saved'); };
       $('#ciss', m).onclick = async () => {
         if (!ok() || !lockOK(cn.date)) return; const i = S.invoices[cn.invId];
         if (cn.totalAed > invBal(i) + 0.01 && !(await confirmDlg('Credit exceeds balance', `The invoice balance is AED ${fmt(invBal(i))}. The excess will remain as a credit on the customer account (refund or apply later).`, 'Issue anyway'))) return;
-        cn.no = nextNo('creditnotes', 'CN', cn.date); cn.status = 'issued'; const c = S.customers[cn.custId]; cn.custSnap = { name: c.name, address: c.address, emirate: c.emirate, country: c.country, trn: c.trn };
+        cn.no = await claimNo('creditnotes', 'CN', cn.date); cn.status = 'issued'; const c = S.customers[cn.custId]; cn.custSnap = { name: c.name, address: c.address, emirate: c.emirate, country: c.country, trn: c.trn };
         await Store.save('creditnotes', cn); toast('Credit note ' + cn.no + ' issued'); creditNoteView(cn.id);
       };
       if (id) $('#cdel', m).onclick = async () => { await Store.remove('creditnotes', id); Modal.close(); };
@@ -1754,9 +1863,10 @@ function receiptForm(id, custId, invId) {
         if ($$('[data-inv]', m).some(i => num(i.value) > num(i.dataset.max) + 0.005)) return toast('An applied amount exceeds the invoice balance', 1);
         if (r2(r.allocations.reduce((s, a) => s + a.amt, 0)) > r.amount + 0.005) return toast('Applied total exceeds the amount received', 1);
         if (r.method === 'pdc' && !r.chqDate) return toast('Enter the cheque date for a PDC', 1);
-        if (!lockOK(r.date)) return;
+        if (!S.receipts[r.id] && !lockOK(r.date)) return;
+        if (!lockGuard('receipts', { ...r, no: r.no || 'X' }, r.id)) return;
         const dd = dupReceipts(r); if (dd.length && !(await confirmDlg('Possible duplicate', `A receipt for AED ${fmt(r.amount)} from this customer is already recorded: ${dd.map(x => esc(x.no) + ' on ' + fdate(x.date) + (x.src === 'wms' ? ' (warehouse system)' : '')).join(', ')}. Save this one anyway?`, 'Save anyway'))) return;
-        if (!r.no) r.no = nextNo('receipts', 'RV', r.date);
+        if (!r.no) r.no = await claimNo('receipts', 'RV', r.date);
         await Store.save('receipts', r); toast('Receipt ' + r.no + ' saved'); receiptView(r.id);
       };
       if (id) $('#rvoid', m).onclick = async () => { if (!lockOK(r.date)) return; if (await confirmDlg('Void receipt ' + r.no + '?', 'The receipt is kept for audit but removed from the ledger and invoice allocations.', 'Void', 1)) { r.status = 'void'; r.allocations = []; await Store.save('receipts', r); Modal.close(); } };
@@ -1772,7 +1882,7 @@ function dupReceipts(r) {
 }
 function receiptView(id) {
   const r = S.receipts[id];
-  Modal.open({ title: `Receipt ${esc(r.no)} ${r.status === 'void' ? pill('void') : ''}`, body: attSection('receipts', id) + '<div style="height:12px"></div>' + previewDoc(receiptModel(r)) + auditLine(r), foot: `${r.status !== 'void' ? `<button class="btn" onclick="receiptForm('${id}')">Edit / re-apply</button>` : ''}<span class="grow"></span><button class="btn pri" id="pdf">${ico('pdf')}Download PDF</button>`, mount(m) { $('#pdf', m).onclick = () => downloadPDF(receiptModel(r), r.no + '.pdf'); } });
+  Modal.open({ title: `Receipt ${esc(r.no)} ${r.status === 'void' ? pill('void') : ''}`, body: attSection('receipts', id) + '<div style="height:12px"></div>' + previewDoc(receiptModel(r)) + auditLine(r), foot: `${r.status !== 'void' ? `<button class="btn" onclick="receiptForm('${id}')">Edit / re-apply</button>` : ''}${r.status === 'posted' && r.method === 'cheque' && r.pdcStatus !== 'bounced' ? `<button class="btn dng" onclick="chequeReturned('${id}')">Cheque returned</button>` : ''}<span class="grow"></span><button class="btn pri" id="pdf">${ico('pdf')}Download PDF</button>`, mount(m) { $('#pdf', m).onclick = () => downloadPDF(receiptModel(r), r.no + '.pdf'); } });
 }
 
 /* ================= Suppliers ================= */
@@ -1800,7 +1910,7 @@ function purchLineRows(lines, kind) {
   const VC = kind === 'in' ? SALES_VAT : PURCH_VAT;
   return lines.map((l, i) => `<tr data-i="${i}"><td style="width:220px"><select data-f="acc">${accOpts(l.acc)}</select></td><td><input data-f="desc" value="${esc(l.desc || '')}" placeholder="Description"></td>
     <td style="width:110px"><input class="n" data-f="net" type="number" step="any" value="${l.net ?? ''}" placeholder="Net"></td><td style="width:80px"><select data-f="vat">${Object.keys(VC).map(k => `<option ${k === l.vat ? 'selected' : ''} title="${esc(VC[k].n)}">${k}</option>`).join('')}</select></td>
-    <td style="width:90px"><input class="n" data-f="vatAmt" type="number" step="any" value="${l.vatAmt ?? ''}" ${((VC[l.vat] || {}).r) ? '' : 'disabled'}></td><td class="out" style="width:96px">${fmt(num(l.net) + num(l.vatAmt))}</td><td style="width:30px"><button class="btn ghost sm" data-del="${i}">✕</button></td></tr>`).join('');
+    <td style="width:90px"><input class="n" data-f="vatAmt" type="number" step="any" value="${l.vatAmt ?? ''}" ${((VC[l.vat] || {}).r) ? '' : 'disabled'}></td><td class="out" style="width:96px">${fmt(num(l.net) + num(l.vatAmt))}</td><td style="width:30px"><button class="btn ghost sm" data-del="${i}">✕</button></td></tr>` + amRow(l, i, 7, kind)).join('');
 }
 VIEWS.bills = {
   title: 'Supplier Bills',
@@ -1833,7 +1943,7 @@ function billForm(id, kind) {
       const ok = () => { totals(); b.lines = b.lines.filter(l => num(l.net)); calcPurch(b); if (!b.vendId) return toast('Select a supplier', 1), false; if (!b.lines.length) return toast('Add at least one line', 1), false; if (!b.due) b.due = b.date; return true; };
       if ($('#bsave', m)) $('#bsave', m).onclick = async () => { if (!ok()) return; await Store.save('bills', b); toast('Draft saved'); billForm(b.id); };
       if ($('#bpost', m)) $('#bpost', m).onclick = async () => {
-        if (!ok() || !lockOK(b.date)) return;
+        if (!ok() || !lockOK(b.date)) return; if (!(await amCheck(b.lines, 'bill'))) return;
         if (b.supNo && list('bills', x => x.id !== b.id && x.vendId === b.vendId && x.supNo === b.supNo && x.status === 'posted').length && !(await confirmDlg('Possible duplicate', 'A posted bill from this supplier already has invoice number ' + esc(b.supNo) + '.', 'Post anyway'))) return;
         if (b.lines.some(l => l.vat === 'SR') && !(S.vendors[b.vendId] || {}).trn && !(await confirmDlg('Supplier TRN missing', 'Input VAT can only be recovered with a valid tax invoice showing the supplier TRN. Post anyway?', 'Post'))) return;
         b.no = nextNo('bills', b.kind === 'credit' ? 'DN' : 'BILL', b.date); b.status = 'posted'; await Store.save('bills', b); toast((b.kind === 'credit' ? 'Credit note ' : 'Bill ') + b.no + ' posted' + (attCount(b) ? '' : ' — now attach the supplier tax invoice')); billForm(b.id);
@@ -1908,7 +2018,7 @@ function moneyForm(id, dir, preset) {
       const totals = () => { Object.assign(x, vals(hf)); calc(); $('#tots', m).innerHTML = `<div><span>Net</span><b>${fmt(x.net)}</b></div><div><span>VAT</span><b>${fmt(x.vat)}</b></div><div class="g"><span>Total</span><span>AED ${fmt(x.total)}</span></div>`; };
       bindLines($('#lines', m), x, x.dir === 'in' ? 'in' : 'purch', totals);
       hf.addEventListener('input', totals);
-      $('#msave', m).onclick = async () => { totals(); x.lines = x.lines.filter(l => num(l.net)); calc(); if (!x.lines.length) return toast('Enter an amount', 1); if (!lockOK(x.date)) return; if (!x.no) x.no = nextNo('money', 'MV', x.date); x.status = 'posted'; await Store.save('money', x); toast('Voucher ' + x.no + ' saved — attach the receipt or bill'); moneyView(x.id); };
+      $('#msave', m).onclick = async () => { totals(); x.lines = x.lines.filter(l => num(l.net)); if (x.dir !== 'in' && !(await amCheck(x.lines, 'money'))) return; calc(); if (!x.lines.length) return toast('Enter an amount', 1); if (!lockOK(x.date)) return; if (!x.no) x.no = nextNo('money', 'MV', x.date); x.status = 'posted'; await Store.save('money', x); toast('Voucher ' + x.no + ' saved — attach the receipt or bill'); moneyView(x.id); };
       if (id) $('#mvoid', m).onclick = async () => { if (!lockOK(x.date)) return; if (await confirmDlg('Void ' + x.no + '?', 'Kept for audit; removed from the ledger.', 'Void', 1)) { x.status = 'void'; await Store.save('money', x); Modal.close(); } };
     }
   });
@@ -2014,7 +2124,7 @@ async function transferForm() {
 
 /* ================= Journals ================= */
 function journalLineRows(lines) {
-  return lines.map((l, i) => `<tr data-i="${i}"><td style="width:300px"><select data-f="acc"><option value="">Select account…</option>${accOpts(l.acc)}</select></td><td><input data-f="desc" value="${esc(l.desc || '')}"></td><td style="width:120px"><input class="n" type="number" step="any" data-f="dr" value="${l.dr ?? ''}"></td><td style="width:120px"><input class="n" type="number" step="any" data-f="cr" value="${l.cr ?? ''}"></td><td style="width:30px"><button class="btn ghost sm" data-del="${i}">✕</button></td></tr>`).join('');
+  return lines.map((l, i) => `<tr data-i="${i}"><td style="width:300px"><select data-f="acc"><option value="">Select account…</option>${accOpts(l.acc)}</select></td><td><input data-f="desc" value="${esc(l.desc || '')}"></td><td style="width:120px"><input class="n" type="number" step="any" data-f="dr" value="${l.dr ?? ''}"></td><td style="width:120px"><input class="n" type="number" step="any" data-f="cr" value="${l.cr ?? ''}"></td><td style="width:30px"><button class="btn ghost sm" data-del="${i}">✕</button></td></tr>` + amRow(l, i, 5, 'journal')).join('');
 }
 VIEWS.journals = {
   title: 'Journal Entries',
@@ -2038,9 +2148,10 @@ function journalForm(id, preset) {
       if ($('#jsave', m)) $('#jsave', m).onclick = async () => {
         Object.assign(j, vals($('#hf', m))); j.lines = j.lines.filter(l => l.acc && (num(l.dr) || num(l.cr))).map(l => ({ ...l, dr: r2(l.dr), cr: r2(l.cr) }));
         const dr = r2(j.lines.reduce((s, l) => s + l.dr, 0)), cr = r2(j.lines.reduce((s, l) => s + l.cr, 0));
+        if (!(await amCheck(j.lines, 'journal'))) return;
         if (j.lines.length < 2 || Math.abs(dr - cr) > .004 || !dr) return toast('Journal must have at least two lines and balance', 1);
         if (j.lines.some(l => ['1100', '2000'].includes(l.acc)) && !(await confirmDlg('Control account', 'Posting directly to Trade Receivables/Payables will not appear against a customer or supplier invoice. Use opening-balance invoices/bills instead where possible.', 'Post anyway'))) return;
-        if (!lockOK(j.date)) return; if (!j.no) j.no = nextNo('journals', 'JV', j.date); j.status = 'posted'; await Store.save('journals', j); Modal.close(); toast('Journal ' + j.no + ' posted');
+        if (!S.journals[j.id] && !lockOK(j.date)) return; if (!lockGuard('journals', { ...j, status: 'posted' }, j.id)) return; if (!j.no) j.no = nextNo('journals', 'JV', j.date); j.status = 'posted'; await Store.save('journals', j); Modal.close(); toast('Journal ' + j.no + ' posted');
       };
       if ($('#jvoid', m)) $('#jvoid', m).onclick = async () => { if (!lockOK(j.date)) return; if (await confirmDlg('Void ' + j.no + '?', 'Kept for audit; removed from the ledger.', 'Void', 1)) { await Store.save('journals', { ...j, status: 'void' }); Modal.close(); } };
       if ($('#jpdf', m)) $('#jpdf', m).onclick = () => downloadPDF(journalModel(j), j.no + '.pdf');
@@ -2065,13 +2176,13 @@ function accountForm(code) {
   Modal.open({
     title: code ? 'Edit account ' + code : 'New account', size: 'narrow', body: `<div class="fg" id="af" style="grid-template-columns:1fr 1fr">${fText('Code', 'code', a.code, { a: { disabled: !!code } })}${fText('Name', 'name', a.name)}
     ${fSel('Type', 'type', a.type, ['asset', 'liability', 'equity', 'income', 'expense'], { a: { disabled: !!a.sys || used } })}${fSel('Statement line', 'group', a.group, Object.entries(GROUPS), { a: { disabled: !!a.sys } })}
-    ${fSel('Cash-flow class', 'cf', a.cf, [['', '— (P&L)'], ['cash', 'Cash & equivalents'], ['op', 'Operating (working capital)'], ['inv', 'Investing'], ['fin', 'Financing'], ['dep', 'Non-cash (acc. depreciation)']])}${fNum('CT non-deductible %', 'ct', a.ct || '')}${fChk('Bank account', 'bank', a.bank)}${fChk('Inactive', 'inactive', a.inactive)}</div>`,
+    ${fSel('Cash-flow class', 'cf', a.cf, [['', '— (P&L)'], ['cash', 'Cash & equivalents'], ['op', 'Operating (working capital)'], ['inv', 'Investing'], ['fin', 'Financing'], ['dep', 'Non-cash (acc. depreciation)']])}${fNum('CT non-deductible %', 'ct', a.ct || '')}${fChk('Bank account', 'bank', a.bank)}${fChk('Prepayment account – amortise automatically', 'prepay', a.prepay || (a.type === 'asset' && /prepa(id|y)/i.test(a.name || '')), { cls: 's2' })}${fChk('Inactive', 'inactive', a.inactive)}</div>`,
     foot: `<span class="grow"></span><button class="btn" onclick="Modal.close()">Cancel</button><button class="btn pri" id="as">Save</button>`,
     mount(m) {
       $('#as', m).onclick = async () => {
         const v = vals($('#af', m)); const L = clone(accounts());
-        if (code) { const i = L.findIndex(x => x.code === code); L[i] = { ...L[i], name: v.name || L[i].name, cf: v.cf, ct: num(v.ct) || undefined, bank: v.bank, inactive: v.inactive, ...(L[i].sys ? {} : { group: v.group, ...(used ? {} : { type: v.type }) }) }; }
-        else { if (!/^\d{4,6}$/.test(v.code)) return toast('Code must be 4–6 digits', 1); if (L.some(x => x.code === v.code)) return toast('Code already exists', 1); if (!v.name) return toast('Name required', 1); L.push({ code: v.code, name: v.name, type: v.type, group: v.group, cf: v.cf || (v.type === 'asset' || v.type === 'liability' ? 'op' : v.type === 'equity' ? 'fin' : ''), ct: num(v.ct) || undefined, bank: v.bank }); L.sort((x, y) => x.code.localeCompare(y.code)); }
+        if (code) { const i = L.findIndex(x => x.code === code); L[i] = { ...L[i], name: v.name || L[i].name, cf: v.cf, ct: num(v.ct) || undefined, bank: v.bank, prepay: v.prepay, inactive: v.inactive, ...(L[i].sys ? {} : { group: v.group, ...(used ? {} : { type: v.type }) }) }; }
+        else { if (!/^\d{4,6}$/.test(v.code)) return toast('Code must be 4–6 digits', 1); if (L.some(x => x.code === v.code)) return toast('Code already exists', 1); if (!v.name) return toast('Name required', 1); L.push({ prepay: v.prepay, code: v.code, name: v.name, type: v.type, group: v.group, cf: v.cf || (v.type === 'asset' || v.type === 'liability' ? 'op' : v.type === 'equity' ? 'fin' : ''), ct: num(v.ct) || undefined, bank: v.bank }); L.sort((x, y) => x.code.localeCompare(y.code)); }
         await Store.save('meta', { id: 'coa', list: L }); Modal.close(); toast('Account saved');
       };
     }
@@ -2084,8 +2195,8 @@ VIEWS.assets = {
   render() {
     const T = today(); const rows = list('assets').sort((a, b) => a.date.localeCompare(b.date));
     let tc = 0, td = 0;
-    const tr = rows.map(a => { const sch = depSchedule(a, T); const ad = r2(num(a.openAD) + sch.reduce((s, x) => s + x.v, 0)); const disp = a.disposal && a.disposal.date && a.disposal.date <= T; if (!disp) { tc += num(a.cost); td += ad; } return `<tr class="click" onclick="assetForm('${a.id}')"><td><b>${esc(a.name)}</b><div class="muted small">${esc(a.tag || '')}</div></td><td class="small">${esc(ACC(a.cat).name)}</td><td>${fdate(a.date)}</td><td class="n">${a.life} m</td><td class="n">${fmt(a.cost)}</td><td class="n">${fmt(ad)}</td><td class="n b">${disp ? '–' : fmt(num(a.cost) - ad)}</td><td>${disp ? pill('disposed') : pill('active')}</td></tr>`; }).join('');
-    return `<div class="toolbar"><span class="muted">Straight-line depreciation, pro-rated daily, posted automatically at each month end (IFRS for SMEs s.17). Capitalise the purchase through a supplier bill to a 15xx account, then register it here.</span><span class="grow"></span><button class="btn acc" onclick="assetForm()">${ico('plus')}Register asset</button></div>
+    const tr = rows.map(a => { const ad = r2(num(a.openAD) + accruedTo(depSchedule(a, '9999-12-31'), T)); const disp = a.disposal && a.disposal.date && a.disposal.date <= T; if (!disp) { tc += num(a.cost); td += ad; } return `<tr class="click" onclick="assetForm('${a.id}')"><td><b>${esc(a.name)}</b><div class="muted small">${esc(a.tag || '')}</div></td><td class="small">${esc(ACC(a.cat).name)}</td><td>${fdate(a.date)}</td><td class="n">${a.life} m</td><td class="n">${fmt(a.cost)}</td><td class="n">${fmt(ad)}</td><td class="n b">${disp ? '–' : fmt(num(a.cost) - ad)}</td><td>${disp ? pill('disposed') : pill('active')}</td></tr>`; }).join('');
+    return `<div class="toolbar"><span class="muted">Straight-line depreciation, accrued daily and booked automatically at each month end (IFRS for SMEs s.17). Accumulated depreciation is shown to today. Capitalise the purchase through a supplier bill to a 15xx account, then register it here.</span><span class="grow"></span><button class="btn acc" onclick="assetForm()">${ico('plus')}Register asset</button></div>
     <div class="card">${rows.length ? `<table class="t"><thead><tr><th>Asset</th><th>Class</th><th>In use from</th><th class="n">Life</th><th class="n">Cost</th><th class="n">Acc. depreciation</th><th class="n">Net book value</th><th></th></tr></thead><tbody>${tr}<tr class="tot"><td colspan="4">In use</td><td class="n">${fmt(tc)}</td><td class="n">${fmt(td)}</td><td class="n">${fmt(tc - td)}</td><td></td></tr></tbody></table>` : emptyState('No assets registered', 'Register racking, forklifts, vehicles, IT and fit-out to depreciate them automatically.', `<button class="btn acc" onclick="assetForm()">${ico('plus')}Register asset</button>`)}</div>`;
   }
 };
@@ -2100,7 +2211,7 @@ function assetForm(id) {
     ${sch.length ? `<div class="sect">Depreciation schedule</div><div class="tw" style="max-height:260px"><table class="t"><thead><tr><th>Month</th><th class="n">Charge</th><th class="n">Accumulated</th><th class="n">NBV</th></tr></thead><tbody>${(() => { let acc = num(a.openAD); return sch.map(x => { acc = r2(acc + x.v); return `<tr><td>${x.lbl}${x.d > today() ? ' <span class="muted small">(future)</span>' : ''}</td><td class="n">${fmt(x.v)}</td><td class="n">${fmt(acc)}</td><td class="n">${fmt(a.cost - acc)}</td></tr>`; }).join(''); })()}</tbody></table></div>` : ''}`,
     foot: `${id ? '<button class="btn dng" id="adel">Delete</button>' : ''}<span class="grow"></span><button class="btn pri" id="as">Save asset</button>`,
     mount(m) {
-      $('#as', m).onclick = async () => { const v = vals($('#af', m)); Object.assign(a, v); a.cost = r2(a.cost); if (!a.name || !(a.cost > 0) || !(a.life > 0)) return toast('Name, cost and useful life are required', 1); if (!lockOK(a.date)) return; await Store.save('assets', a); Modal.close(); toast('Asset saved'); };
+      $('#as', m).onclick = async () => { const v = vals($('#af', m)); Object.assign(a, v); a.cost = r2(a.cost); if (!a.name || !(a.cost > 0) || !(a.life > 0)) return toast('Name, cost and useful life are required', 1); try { await Store.save('assets', a); } catch (e) { return; } Modal.close(); toast('Asset saved'); };
       if ($('#adel', m)) $('#adel', m).onclick = async () => { const L = company().lockDate; if (L && a.date <= L) return toast('Asset has postings in a locked period — record a disposal instead', 1); if (await confirmDlg('Delete asset?', 'All its automatic depreciation entries will be removed.', 'Delete', 1)) { await Store.remove('assets', a.id); Modal.close(); } };
     }
   });
@@ -2111,7 +2222,7 @@ VIEWS.employees = {
   title: 'Staff & Gratuity',
   render() {
     const T = UI.eosbDate || today(); const rows = list('employees').sort((a, b) => a.name.localeCompare(b.name));
-    let tot = 0; const tr = rows.map(e => { const g = gratuity(e, T); tot += g.amt; return `<tr class="click" onclick="employeeForm('${e.id}')"><td><b>${esc(e.name)}</b><div class="muted small">${esc([e.empNo, e.designation].filter(Boolean).join(' · '))}</div></td><td>${fdate(e.joinDate)}</td><td class="n">${fmt(e.basic)}</td><td class="n">${g.yrs.toFixed(2)}</td><td class="n b">${fmt(g.amt)}</td><td>${e.status === 'left' ? pill('left') : g.eligible ? pill('active') : '<span class="pill warn">&lt; 1 yr</span>'}</td></tr>`; }).join('');
+    let tot = 0; const tr = rows.map(e => { const g = gratuity(e, T); if (!g.left) tot += g.amt; return `<tr class="click" onclick="employeeForm('${e.id}')"><td><b>${esc(e.name)}</b><div class="muted small">${esc([e.empNo, e.designation].filter(Boolean).join(' · '))}</div></td><td>${fdate(e.joinDate)}</td><td class="n">${fmt(e.basic)}</td><td class="n">${g.yrs.toFixed(2)}</td><td class="n b">${fmt(g.amt)}</td><td>${e.status === 'left' ? pill('left') : g.eligible ? pill('active') : '<span class="pill warn">&lt; 1 yr</span>'}</td></tr>`; }).join('');
     const book = -bal('2300', T); const diff = r2(tot - book);
     return `<div class="toolbar"><label class="f">Provision as at<input class="inp" type="date" value="${T}" onchange="UI.eosbDate=this.value;render()"></label><span class="grow"></span><button class="btn acc" onclick="employeeForm()">${ico('plus')}Add employee</button></div>
     <div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><div class="l">Gratuity obligation</div><div class="v"><small>AED</small>${fmt(tot)}</div><div class="s">Per UAE Labour Law Art. 51</div></div><div class="card kpi"><div class="l">Provision in books (2300)</div><div class="v"><small>AED</small>${fmt(book)}</div></div><div class="card kpi"><div class="l">Adjustment needed</div><div class="v"><small>AED</small>${fmt(diff)}</div><div class="s">${Math.abs(diff) > .004 ? `<button class="btn sm pri" id="eosbpost">Post adjustment</button>` : 'Provision is up to date'}</div></div></div>
@@ -2120,7 +2231,7 @@ VIEWS.employees = {
   },
   mount(el) {
     const b = $('#eosbpost', el); if (b) b.onclick = async () => {
-      const T = UI.eosbDate || today(); const tot = list('employees').reduce((s, e) => s + gratuity(e, T).amt, 0); const diff = r2(tot - (-bal('2300', T))); if (!lockOK(T)) return;
+      const T = UI.eosbDate || today(); const tot = eosbObligation(T); const diff = r2(tot - (-bal('2300', T))); if (!lockOK(T)) return;
       await Store.save('journals', { id: uid(), status: 'posted', no: nextNo('journals', 'JV', T), date: T, memo: 'End-of-service benefits provision adjustment as at ' + fdate(T), auto: 'eosb', lines: diff > 0 ? [{ acc: '6090', dr: diff, desc: 'EOSB expense' }, { acc: '2300', cr: diff, desc: 'EOSB provision' }] : [{ acc: '2300', dr: -diff, desc: 'EOSB provision release' }, { acc: '6090', cr: -diff, desc: 'EOSB expense' }] });
       toast('Provision adjustment posted');
     };
@@ -2142,6 +2253,7 @@ VIEWS.vat = {
     return `<div class="toolbar"><label class="f">Tax period<select class="inp" onchange="UI.vatP=this.value;render()">${pers.map(x => `<option value="${x.to}" ${x.to === p.to ? 'selected' : ''}>${x.label}${list('vatreturns', v => v.to === x.to && v.status === 'filed').length ? ' ✓ filed' : ''}</option>`).join('')}</select></label>
       <div class="kv"><span>Period</span><b>${fdate(p.from)} – ${fdate(p.to)}</b><span>Due date</span><b>${fdate(p.due)}</b><span>TRN</span><b>${esc(C.trn || '— not set')}</b></div><span class="grow"></span>
       <button class="btn" id="vdet">Export transactions (CSV)</button><button class="btn" id="vpdf">${ico('pdf')}PDF</button>${filed ? `<span class="pill good">Filed ${fdate(filed.filedDate)}</span><button class="btn" id="vpay">Record payment to FTA</button>` : (C.vatSkip || []).includes(p.to) ? `<span class="pill">Filed outside this system</span>` : `<button class="btn" id="vskip" title="For periods before you started using these books">Filed outside this system</button><button class="btn pri" id="vfile">Mark as filed & lock period</button>`}</div>
+    ${vatChecks(p.from, p.to, R).map(([k, t, d]) => `<div class="alert ${k}" style="margin-bottom:12px"><span class="ic">!</span><div><b>${t}</b>${d}</div></div>`).join('')}
     ${filed && (Math.abs(filed.due - R.b12) > .01 || Math.abs(filed.rec - R.b13) > .01) ? `<div class="alert bad" style="margin-bottom:12px"><span class="ic">!</span><div><b>Figures differ from the filed return.</b>Filed due tax ${fmt(filed.due)} / recoverable ${fmt(filed.rec)}. Transactions in this period changed after filing — correct through a voluntary disclosure or the next return per FTA rules.</div></div>` : ''}
     <div class="grid" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
     <div class="card"><table class="t vat201"><thead><tr><th>Box</th><th>VAT on sales and all other outputs</th><th class="n">Amount (AED)</th><th class="n">VAT (AED)</th><th class="n">Adjustment</th></tr></thead><tbody>
@@ -2153,7 +2265,7 @@ VIEWS.vat = {
     </tbody></table></div>
     <div class="grid" style="align-content:start">
       <div class="card"><div class="hd"><h3>How this return is built</h3></div><div class="bd small" style="display:grid;gap:8px">
-        <div><b>Box 1:</b> issued tax invoices less credit notes, by place of supply; bad-debt relief (Art. 64) in the adjustment column.</div>
+        <div><b>Box 1:</b> issued tax invoices less credit notes, by the emirate of the establishment making the supply; bad-debt relief (Art. 64) and manual journals to 2100 in the adjustment column.</div>
         <div><b>Box 3 / 10:</b> reverse charge on imported services (RC) — from 1 Jan 2026 no self-invoice is needed; keep the supplier invoice (Federal Decree-Law 16 of 2025).</div>
         <div><b>Box 6 / 10:</b> goods imported via UAE customs (IM).</div>
         <div><b>Box 9:</b> recoverable input VAT on supplier bills and vouchers coded SR; blocked VAT (NR) is expensed and excluded.</div>
@@ -2267,13 +2379,13 @@ function buildReport(rep, F) {
     const pbt = rev - cos + oi - ad - fc; rows.push({ c: ['Profit before tax', fmt(pbt)], cls: 'tot' });
     const tx = sumG(b, 'tax'); rows.push({ c: ['Income tax expense (Corporate Tax)', fmt(tx)], ind: 1 });
     rows.push({ c: ['Profit for the period', fmt(pbt - tx)], cls: 'tot' }); rows.push({ c: ['Other comprehensive income', fmt(0)], ind: 1 }); rows.push({ c: ['Total comprehensive income for the period', fmt(pbt - tx)], cls: 'tot' });
-    return { title: 'Statement of profit or loss and other comprehensive income', sub: per + ' · AED', range: 1, cols: [{ h: 'Line item', w: 70 }, { h: 'AED', w: 30, a: 'r' }], rows, file: 'Profit_or_loss_' + to, note: 'Expenses classified by function. Prepared under the IFRS for SMEs Accounting Standard.' };
+    return { title: 'Statement of profit or loss and other comprehensive income', sub: per + ' · AED', range: 1, cols: [{ h: 'Line item', w: 70 }, { h: 'AED', w: 30, a: 'r' }], rows, file: 'Profit_or_loss_' + to, note: 'Expenses classified by function. Prepared under the IFRS for SMEs Accounting Standard. Prepayment releases, depreciation and advance-billed revenue are accrued by day for the dates selected.' };
   }
   if (rep === 'bs') {
     const b = balances(null, to); const fy = fyRange(to); const pyb = balances(null, addDays(fy.from, -1));
     const plAcc = a => a.type === 'income' || a.type === 'expense';
     const reBF = -(pyb['3100'] || 0) - accs.filter(plAcc).reduce((s, a) => s + (pyb[a.code] || 0), 0);
-    const cyP = -accs.filter(plAcc).reduce((s, a) => s + ((b[a.code] || 0) - (pyb[a.code] || 0)), 0) - ((b['3100'] || 0) - (pyb['3100'] || 0));
+    const cyP = -accs.filter(plAcc).reduce((s, a) => s + ((b[a.code] || 0) - (pyb[a.code] || 0)), 0), reMv = -((b['3100'] || 0) - (pyb['3100'] || 0));
     const rows = []; const sec = (lbl, gs, sign) => { rows.push({ c: [lbl], cls: 'hd2' }); let t = 0; gs.forEach(g => { const v = sign * sumG(b, g[0]); if (Math.abs(v) > .004 || g[2]) { rows.push({ c: [g[1], fmt(v)], ind: 1 }); } t += v; }); return t; };
     const ppeNet = sumG(b, 'ppe') + sumG(b, 'accdep');
     rows.push({ c: ['Non-current assets'], cls: 'hd2' }); rows.push({ c: ['Property, plant and equipment (net)', fmt(ppeNet)], ind: 1 });
@@ -2284,7 +2396,7 @@ function buildReport(rep, F) {
     rows.push({ c: ['Equity'], cls: 'hd2' });
     const eqAcc = accs.filter(a => a.group === 'eq' && a.code !== '3100'); let te = 0;
     eqAcc.forEach(a => { const v = -(b[a.code] || 0); if (Math.abs(v) > .004) { rows.push({ c: [a.name, fmt(v)], ind: 1 }); te += v; } });
-    rows.push({ c: ['Retained earnings brought forward', fmt(reBF)], ind: 1 }); rows.push({ c: ['Profit for the current period', fmt(cyP)], ind: 1 }); te += reBF + cyP;
+    rows.push({ c: ['Retained earnings brought forward', fmt(reBF)], ind: 1 }); rows.push({ c: ['Profit for the current period', fmt(cyP)], ind: 1 }); if (Math.abs(reMv) > .004) rows.push({ c: ['Dividends and other movements in retained earnings', fmt(reMv)], ind: 1 }); te += reBF + cyP + reMv;
     rows.push({ c: ['Total equity', fmt(te)], b: 1 });
     const ncl = sec('Non-current liabilities', [['ncliab', 'Borrowings and end-of-service benefits']], -1);
     rows.splice(rows.length - 1, 1); accs.filter(a => a.group === 'ncliab' && Math.abs(b[a.code] || 0) > .004).forEach(a => rows.push({ c: [a.name, fmt(-(b[a.code]))], ind: 1 }));
@@ -2295,20 +2407,23 @@ function buildReport(rep, F) {
     return { title: 'Statement of financial position', sub: 'As at ' + fdate(to) + ' · AED', cols: [{ h: 'Line item', w: 70 }, { h: 'AED', w: 30, a: 'r' }], rows, file: 'Financial_position_' + to, warn: Math.abs(diff) > .01 ? 'The statement does not balance by AED ' + fmt(diff) + '. Check opening balances.' : '', note: 'Prepared under the IFRS for SMEs Accounting Standard. VAT input and output balances are presented within other receivables / current liabilities.' };
   }
   if (rep === 'cf') {
-    const b0 = balances(null, addDays(from, -1)), b1 = balances(null, to), bp = balances(from, to); const d = c => r2((b1[c] || 0) - (b0[c] || 0));
+    const b0 = balances(null, addDays(from, -1)), b1 = balances(null, to), bp = balances(from, to);
+    Object.entries(balances(from, to, p => p.ob)).forEach(([k, v]) => { b0[k] = r2((b0[k] || 0) + v); }); // opening balances entered in the period = starting position
+    Object.keys(bp).forEach(k => delete bp[k]); Object.assign(bp, balances(from, to, p => !p.ob));
+    const d = c => r2((b1[c] || 0) - (b0[c] || 0));
     const pbt = -accs.filter(a => (a.type === 'income' || a.type === 'expense') && a.group !== 'tax').reduce((s, a) => s + (bp[a.code] || 0), 0);
     const rows = [{ c: ['Cash flows from operating activities'], cls: 'hd2' }, { c: ['Profit before tax', fmt(pbt)], ind: 1 }];
     const depn = r2(bp['6080'] || 0); rows.push({ c: ['Depreciation', fmt(depn)], ind: 1 });
-    const disp = r2(bp['4960'] || 0); if (Math.abs(disp) > .004) rows.push({ c: ['Loss / (gain) on disposal of PPE (non-cash part)', fmt(0)], ind: 1 });
-    let op = pbt + depn; rows.push({ c: ['Working capital changes'], ind: 1, b: 1 });
+    const disp = r2(bp['4960'] || 0); if (Math.abs(disp) > .004) rows.push({ c: ['Loss / (gain) on disposal of property, plant and equipment', fmt(disp)], ind: 1 });
+    let op = pbt + depn + disp; rows.push({ c: ['Working capital changes'], ind: 1, b: 1 });
     accs.filter(a => a.cf === 'op' && a.code !== '2120').forEach(a => { const v = -d(a.code); if (Math.abs(v) > .004) { rows.push({ c: [(a.type === 'asset' ? '(Increase) / decrease — ' : 'Increase / (decrease) — ') + a.name, fmt(v)], ind: 1 }); op += v; } });
     const taxPaid = -(bp['7000'] || 0) - d('2120'); if (Math.abs(taxPaid) > .004) { rows.push({ c: ['Corporate Tax paid', fmt(taxPaid)], ind: 1 }); op += taxPaid; }
     rows.push({ c: ['Net cash from operating activities', fmt(op)], cls: 'tot' });
     rows.push({ c: ['Cash flows from investing activities'], cls: 'hd2' }); let inv = 0;
-    const accDepNonDep = -(d('1590') + depn); // accumulated depreciation movement other than charge (disposals)
-    accs.filter(a => a.cf === 'inv').forEach(a => { const v = -d(a.code); if (Math.abs(v) > .004) { rows.push({ c: [(v < 0 ? 'Purchase of ' : 'Disposal of ') + a.name.toLowerCase(), fmt(v)], ind: 1 }); inv += v; } });
-    if (Math.abs(accDepNonDep) > .004) { rows.push({ c: ['Accumulated depreciation on disposals', fmt(-accDepNonDep)], ind: 1 }); inv += -accDepNonDep; }
-    if (Math.abs(disp) > .004) { rows.push({ c: ['Net book value written off on disposal', fmt(-disp)], ind: 1 }); inv += -disp; }
+    const adOut = r2(d('1590') + depn); // accumulated depreciation removed on disposals
+    const removed = balances(from, to, p => p.src === 'FA' && p.memo === 'Disposal'); let costOut = 0;
+    accs.filter(a => a.cf === 'inv').forEach(a => { const out = -(removed[a.code] || 0); costOut += out; const v = -(d(a.code) + out); if (Math.abs(v) > .004) { rows.push({ c: [(v < 0 ? 'Purchase of ' : 'Disposal of ') + a.name.toLowerCase(), fmt(v)], ind: 1 }); inv += v; } });
+    const proceeds = r2(costOut - adOut - disp); if (Math.abs(proceeds) > .004) { rows.push({ c: ['Proceeds from disposal of property, plant and equipment', fmt(proceeds)], ind: 1 }); inv += proceeds; }
     rows.push({ c: ['Net cash used in investing activities', fmt(inv)], cls: 'tot' });
     rows.push({ c: ['Cash flows from financing activities'], cls: 'hd2' }); let fin = 0;
     accs.filter(a => a.cf === 'fin').forEach(a => { const v = -d(a.code); if (Math.abs(v) > .004) { rows.push({ c: ['Movement in ' + a.name.toLowerCase(), fmt(v)], ind: 1 }); fin += v; } });
@@ -2334,9 +2449,15 @@ function buildReport(rep, F) {
     return { title: 'Trial balance', sub: 'As at ' + fdate(to) + ' · AED', cols: [{ h: 'Code', w: 12 }, { h: 'Account', w: 52 }, { h: 'Debit', w: 18, a: 'r' }, { h: 'Credit', w: 18, a: 'r' }], rows, file: 'Trial_balance_' + to, warn: Math.abs(dr - cr) > .01 ? 'Trial balance is out by ' + fmt(dr - cr) : '' };
   }
   if (rep === 'gl') {
-    const P = postings().filter(p => p.a === F.acc); const open = r2(P.filter(p => p.d < from).reduce((s, p) => s + p.v, 0)); let run = open;
+    const open = r2(balances(null, addDays(from, -1))[F.acc] || 0); let run = open;
+    const P = postings().filter(p => p.a === F.acc).map(p => {
+      if (!p.ps) return p.d >= from && p.d <= to ? p : null;
+      const lo = p.ps > from ? p.ps : from, hi = p.d < to ? p.d : to; if (hi < lo) return null;
+      if (lo === p.ps && hi === p.d) return p;
+      return { ...p, d: hi, v: Math.sign(p.v) * r2(Math.abs(p.v) * (daysBetween(lo, hi) + 1) / (daysBetween(p.ps, p.d) + 1)), memo: (p.memo || '') + ` (${fdate(lo)}–${fdate(hi)}, by day)` };
+    }).filter(Boolean).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
     const rows = [{ c: [fdate(from), '', 'Opening balance', '', '', fmt(open)], b: 1 }];
-    P.filter(p => p.d >= from && p.d <= to).forEach(p => { run = r2(run + p.v); rows.push([fdate(p.d), p.ref, (p.memo || '') + (p.party ? ' — ' + (S.customers[p.party] || S.vendors[p.party] || {}).name : ''), p.v > 0 ? fmt(p.v) : '', p.v < 0 ? fmt(-p.v) : '', fmt(run)]); });
+    P.forEach(p => { run = r2(run + p.v); rows.push([fdate(p.d), p.ref, (p.memo || '') + (p.party ? ' — ' + (S.customers[p.party] || S.vendors[p.party] || {}).name : ''), p.v > 0 ? fmt(p.v) : '', p.v < 0 ? fmt(-p.v) : '', fmt(run)]); });
     rows.push({ c: [fdate(to), '', 'Closing balance', '', '', fmt(run)], cls: 'tot' });
     return { title: 'General ledger — ' + accName(F.acc), sub: per, range: 1, cols: [{ h: 'Date', w: 13 }, { h: 'Reference', w: 17 }, { h: 'Description', w: 34 }, { h: 'Debit', w: 12, a: 'r' }, { h: 'Credit', w: 12, a: 'r' }, { h: 'Balance', w: 12, a: 'r' }], rows, file: 'GL_' + F.acc + '_' + to };
   }
@@ -2379,13 +2500,13 @@ VIEWS.company = {
     </div>`;
   },
   mount(el) {
-    $('#bk', el).onclick = () => saveFile(`CityCube_WH_Accounts_backup_${today()}.json`, JSON.stringify({ app: 'citycube-wh-accounts', version: 1, exported: new Date().toISOString(), data: S }, null, 1));
+    $('#bk', el).onclick = async () => { await saveFile(`CityCube_WH_Accounts_backup_${today()}.json`, JSON.stringify({ app: 'citycube-wh-accounts', version: 1, exported: new Date().toISOString(), data: S }, null, 1)); if (CAN_WRITE) Store.save('meta', { id: 'backupLog', at: new Date().toISOString(), by: UID || '' }).catch(() => { }); };
     $('#rs', el).onclick = () => $('#rsf', el).click();
     $('#rsf', el).onchange = async e => {
       const f = e.target.files[0]; if (!f) return; let o; try { o = JSON.parse(await f.text()); } catch (x) { return toast('Not a valid backup file', 1); }
       if (o.app !== 'citycube-wh-accounts' || !o.data) return toast('Not a CityCube backup', 1);
       if (!(await confirmDlg('Restore backup?', `Records from ${esc(o.exported)} will be written into the current books (existing records with the same id are overwritten).`, 'Restore'))) return;
-      let n = 0; for (const c of COLS) for (const r of Object.values(o.data[c] || {})) { await Store.save(c, r); n++; } toast(`Restored ${n} records`);
+      let n = 0; WMS.stop(); Store._force = true; try { for (const c of COLS) for (const r of Object.values(o.data[c] || {})) { await Store.save(c, r); n++; } } finally { Store._force = false; WMS.start(); } toast(`Restored ${n} records`);
     };
     $('#lock', el).onclick = async () => { const v = await promptDlg('Period lock date', fDate('Lock all postings on or before', 'lockDate', company().lockDate) + '<div class="small muted">Leave blank to unlock. Filing a VAT return sets this automatically.</div>'); if (!v) return; await Store.save('meta', { ...clone(S.meta.company), lockDate: v.lockDate }); toast('Lock date updated'); };
     $('#wipe', el).onclick = startAfresh;
@@ -2474,6 +2595,143 @@ function enhanceAll(root) { $$('select', root || document).forEach(s => { if (is
 new MutationObserver(ms => { if (ms.some(m => m.addedNodes.length)) enhanceAll(); }).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener('scroll', e => { if (!(e.target.closest && e.target.closest('.apdd'))) $$('.apdd').forEach(x => x.remove()); }, true);
 
+/* ================= Prepayments – automatic amortisation (IFRS for SMEs s.2 accrual basis) =================
+   Any asset account flagged as a prepayment (or named "Prepaid …" / "Prepayments") can carry a schedule on the
+   bill, voucher or journal line that debits it: release period + expense account. Each month end the cost is
+   released pro-rata by days: Dr expense / Cr prepayment. Input VAT is unaffected – it is recovered when invoiced. */
+const isPrepay = code => { if (!code) return false; const a = ACC(code); return a.type === 'asset' && (!!a.prepay || /prepa(id|y)/i.test(a.name)); };
+function guessAmAcc(l) {
+  const t = (ACC(l.acc).name + ' ' + (l.desc || '')).toLowerCase();
+  return /insur/.test(t) ? '5060' : /licen|trade|govern|permit|civil defen|municip/.test(t) ? '6050' : /visa|medical|labour card|emirates id/.test(t) ? '6010' : /office/.test(t) && /rent|lease/.test(t) ? '6020' : /rent|lease|warehouse/.test(t) ? '5000' : /internet|telephone|phone|etisalat|\bdu\b/.test(t) ? '6030' : /audit|legal|consult/.test(t) ? '6040' : /advert|market|listing/.test(t) ? '6060' : /fuel|maint|amc|service contract/.test(t) ? '5020' : '6120';
+}
+function amParts(l, base) {
+  if (!isPrepay(l.acc) || !l.amFrom || !l.amTo || !l.amAcc || l.amTo < l.amFrom || !base) return [];
+  const tot = daysBetween(l.amFrom, l.amTo) + 1;
+  if (l.amStop && l.amStop >= l.amFrom && l.amStop < l.amTo) {
+    const out = []; let kept = 0;
+    for (const p of spreadPeriod(l.amFrom, l.amTo, base)) {
+      if (p.d <= l.amStop) { out.push({ ...p, acc: l.amAcc }); kept = r2(kept + p.v); continue; }
+      if (p.s <= l.amStop) { const v = Math.sign(p.v) * r2(Math.abs(p.v) * (daysBetween(p.s, l.amStop) + 1) / (daysBetween(p.s, p.d) + 1)); if (v) { out.push({ ...p, d: l.amStop, v, acc: l.amAcc }); kept = r2(kept + v); } }
+      break;
+    }
+    return [...out, { d: l.amStop, v: r2(base - kept), lbl: 'ended ' + fdate(l.amStop), acc: l.amStopAcc || l.amAcc, stop: 1 }];
+  }
+  return spreadPeriod(l.amFrom, l.amTo, base).map(p => ({ ...p, acc: l.amAcc }));
+}
+function postAmort(add, l, base, id, ref, who) {
+  amParts(l, base).forEach(p => {
+    const memo = (p.stop ? 'Prepayment ended early – balance released' : 'Prepayment released ' + p.lbl) + (l.desc ? ' – ' + l.desc : who ? ' – ' + who : '');
+    add(p.d, p.acc, p.v, 'AMZ', id, ref, memo, undefined, p.s); add(p.d, l.acc, -p.v, 'AMZ', id, ref, memo, undefined, p.s);
+  });
+}
+const lineBase = (col, doc, l) => col === 'journals' ? r2(num(l.dr) - num(l.cr)) : r2((col === 'bills' && doc.kind === 'credit' ? -1 : 1) * (num(l.net) + (l.vat === 'NR' ? num(l.vatAmt) : 0)));
+function prepaySchedules(asOf = today()) {
+  const out = [];
+  const add = (col, doc, who) => (doc.lines || []).forEach((l, i) => {
+    if (!isPrepay(l.acc)) return; const base = lineBase(col, doc, l); if (base <= 0 && col === 'journals') return; if (!base) return;
+    const parts = amParts(l, base), rel = accruedTo(parts, asOf), nxt = parts.find(p => p.d > asOf);
+    const sched = !!parts.length, done = sched && !nxt;
+    const ym = asOf.slice(0, 7), thisM = r2(parts.filter(p => p.d.slice(0, 7) === ym).reduce((s, p) => s + p.v, 0));
+    out.push({ col, doc, l, i, who: who || '', base, parts, sched, released: sched ? rel : 0, remaining: sched ? r2(base - rel) : base, next: nxt, thisM, status: !sched ? 'unscheduled' : l.amStop && l.amStop < l.amTo ? (done ? 'ended early' : 'ending') : done ? 'completed' : 'active', months: sched ? Math.round((daysBetween(l.amFrom, l.amStop && l.amStop < l.amTo ? l.amStop : l.amTo) + 1) / 30.44 * 10) / 10 : 0 });
+  });
+  list('bills', b => b.status === 'posted' && !b.opening).forEach(b => add('bills', b, vendName(b.vendId)));
+  list('money', m => m.status === 'posted' && m.dir !== 'in').forEach(m => add('money', m, m.payee));
+  list('journals', j => j.status === 'posted').forEach(j => add('journals', j, j.memo));
+  return out;
+}
+function prepayLedger(asOf = today()) { const b = balances(null, asOf); return r2(accounts().filter(a => isPrepay(a.code)).reduce((s, a) => s + (b[a.code] || 0), 0)); }
+/* sub-row under a line that uses a prepayment account */
+function amRow(l, i, cols, kind) {
+  if (kind === 'in' || !isPrepay(l.acc)) return '';
+  if (kind === 'journal' && !(num(l.dr) > 0)) return `<tr data-i="${i}" class="amrow"><td colspan="${cols}"><div class="amb muted">⟳ Prepayment account – enter a <b>debit</b> to schedule its release.</div></td></tr>`;
+  const base = kind === 'journal' ? num(l.dr) : num(l.net) + (l.vat === 'NR' ? num(l.vatAmt) : 0);
+  const ok = l.amFrom && l.amTo && l.amTo >= l.amFrom && l.amAcc, days = ok ? daysBetween(l.amFrom, l.amTo) + 1 : 0, mo = days / 30.44;
+  return `<tr data-i="${i}" class="amrow"><td colspan="${cols}"><div class="amb"><span class="amt">⟳ Release to expense</span>
+    <label>from <input type="date" data-f="amFrom" value="${esc(l.amFrom || '')}"></label><label>to <input type="date" data-f="amTo" value="${esc(l.amTo || '')}"></label>
+    <label class="ama">into <select data-f="amAcc">${accOpts(l.amAcc, a => a.type === 'expense')}</select></label>
+    <span class="amp">${ok && base ? `≈ AED ${fmt(base / Math.max(mo, 1 / 30.44))} / month · ${mo >= 1 ? (Math.round(mo * 10) / 10) + ' months' : days + ' days'}` : l.amTo && l.amFrom && l.amTo < l.amFrom ? '<span style="color:var(--bad)">End date is before start</span>' : 'Set the period this payment covers'}</span>
+    ${l.amStop ? `<span class="pill warn">ends early ${fdate(l.amStop)}</span>` : ''}</div></td></tr>`;
+}
+function amDefaults(l, root) {
+  if (!isPrepay(l.acc)) return;
+  const dEl = root && root.closest('.dw') && $('[data-k=date]', root.closest('.dw'));
+  const from = (dEl && dEl.value) || today();
+  if (!l.amFrom) l.amFrom = from;
+  if (!l.amTo) l.amTo = addDays(addMonths(l.amFrom, 12), -1);
+  if (!l.amAcc) {
+    const vEl = root && root.closest('.dw') && $('[data-k=vendId]', root.closest('.dw')), v = vEl && S.vendors[vEl.value];
+    l.amAcc = v && v.acc && ACC(v.acc).type === 'expense' ? v.acc : guessAmAcc(l); l.amAuto = true;
+  }
+}
+async function amCheck(lines, kind) {
+  const bad = lines.filter(l => isPrepay(l.acc) && (kind !== 'journal' || num(l.dr) > 0));
+  if (bad.some(l => l.amFrom && l.amTo && l.amTo < l.amFrom)) { toast('A prepayment period ends before it starts', 1); return false; }
+  const L = company().lockDate; if (L && bad.some(l => l.amFrom && l.amFrom <= L)) { toast(`A prepayment release would start in the locked period (to ${fdate(L)}). Start it from ${fdate(addDays(L, 1))}, or change the lock date.`, 1); return false; }
+  if (bad.some(l => !(l.amFrom && l.amTo && l.amAcc)) && !(await confirmDlg('No release period', 'A line goes to a prepayment account without a release period, so it will stay on the balance sheet until you schedule it under Accounting → Prepayments. Save anyway?', 'Save anyway'))) return false;
+  return true;
+}
+
+/* ---------- Register ---------- */
+VIEWS.prepay = {
+  title: 'Prepayments',
+  render() {
+    const T = today(), f = UI.filter.pp || 'open', all = prepaySchedules(T);
+    const rows = all.filter(x => (f === 'all' || (f === 'open' ? ['active', 'ending', 'unscheduled'].includes(x.status) : f === 'done' ? ['completed', 'ended early'].includes(x.status) : x.status === f)) && match('prepay', x.doc.no, x.who, x.l.desc, ACC(x.l.acc).name, ACC(x.l.amAcc).name));
+    const ledger = prepayLedger(T), schedRem = r2(all.filter(x => x.sched).reduce((s, x) => s + x.remaining, 0)), unsched = r2(ledger - schedRem), thisM = r2(all.reduce((s, x) => s + x.thisM, 0));
+    const next3 = (() => { const m = {}; all.forEach(x => x.parts.filter(p => p.d > T).forEach(p => { const k = p.d.slice(0, 7); m[k] = r2((m[k] || 0) + p.v); })); return Object.entries(m).sort().slice(0, 3); })();
+    const ST = { active: 'info', ending: 'warn', unscheduled: 'bad', completed: 'good', 'ended early': '' };
+    return `<div class="grid g4" style="margin-bottom:14px">
+      <div class="card kpi"><div class="l">Prepayments in the books</div><div class="v"><small>AED</small>${fmt(ledger)}</div><div class="s">Balance of all prepayment accounts</div></div>
+      <div class="card kpi"><div class="l">Scheduled, still to release</div><div class="v"><small>AED</small>${fmt(schedRem)}</div><div class="s">${next3.map(([k, v]) => MON[+k.slice(5) - 1] + ' ' + fmt0(v)).join(' · ') || 'Nothing scheduled ahead'}</div></div>
+      <div class="card kpi"><div class="l">Released this month</div><div class="v"><small>AED</small>${fmt(thisM)}</div><div class="s">Posted automatically at month end</div></div>
+      <div class="card kpi"><div class="l">Not scheduled</div><div class="v" style="color:${Math.abs(unsched) > .5 ? 'var(--bad)' : 'inherit'}"><small>AED</small>${fmt(unsched)}</div><div class="s">${Math.abs(unsched) > .5 ? 'Set a release period below' : 'Every prepayment has a schedule ✓'}</div></div></div>
+    <div class="toolbar">${searchBox('prepay', 'Search supplier, reference, account…')}<select class="search" style="min-width:170px" onchange="UI.filter.pp=this.value;render()">${opts([['open', 'Open (active / unscheduled)'], ['unscheduled', 'Unscheduled'], ['active', 'Active'], ['done', 'Completed / ended'], ['all', 'All']], f)}</select><span class="grow"></span>
+      <button class="btn" id="ppcsv">Export CSV</button><button class="btn" id="pppdf">${ico('pdf')}Schedule PDF</button><button class="btn" onclick="openingPrepayment()">Opening prepayment</button><button class="btn acc" onclick="billForm()">${ico('plus')}New prepaid bill</button></div>
+    <div class="card">${rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Source</th><th>Supplier / details</th><th>Prepaid account → expense</th><th>Period</th><th class="n">Cost</th><th class="n">Released</th><th class="n">Remaining</th><th>Next release</th><th>Status</th><th></th></tr></thead><tbody>
+      ${rows.map((x, k) => `<tr><td style="white-space:nowrap"><a href="#" data-src="${k}"><b>${esc(x.doc.no)}</b></a><div class="muted small">${fdate(x.doc.date)}</div></td><td>${esc(x.who)}<div class="muted small">${esc(x.l.desc || '')}</div></td><td class="small">${esc(ACC(x.l.acc).name)}<br>→ ${x.l.amAcc ? esc(accName(x.l.amAcc)) : '<span class="muted">—</span>'}</td>
+        <td class="small">${x.sched ? `${fdate(x.l.amFrom)} – ${fdate(x.l.amTo)}<div class="muted">${x.months} months</div>` : '<span class="muted">not set</span>'}</td><td class="n">${fmt(x.base)}</td><td class="n">${fmt(x.released)}</td><td class="n b">${fmt(x.remaining)}</td>
+        <td class="small">${x.next ? fdate(x.next.d) + '<div class="muted">AED ' + fmt(x.next.v) + '</div>' : '—'}</td><td><span class="pill ${ST[x.status]}">${x.status}</span></td>
+        <td style="white-space:nowrap;text-align:right">${x.sched ? `<button class="btn sm" data-sch="${k}">Schedule</button>` : ''} <button class="btn sm" data-set="${k}">${x.sched ? 'Edit' : 'Set period'}</button>${x.sched && x.status === 'active' ? ` <button class="btn sm dng" data-stop="${k}">End early</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : emptyState('No prepayments here', 'Post a supplier bill or voucher to a prepayment account (e.g. 1130 Prepayments – annual rent, insurance, licence) and set the period it covers. The cost is then released to expense every month automatically.', `<button class="btn acc" onclick="billForm()">${ico('plus')}New prepaid bill</button>`)}</div>
+    <div class="muted small" style="margin-top:10px">Releases are pro-rated by days and posted at each month end (Dr expense / Cr prepayment). Input VAT is recovered in full when the supplier's tax invoice is received – only the cost is spread. Mark any other account as a prepayment account in the Chart of Accounts.</div>`;
+  },
+  mount(el) {
+    const all = (() => { const T = today(), f = UI.filter.pp || 'open'; return prepaySchedules(T).filter(x => (f === 'all' || (f === 'open' ? ['active', 'ending', 'unscheduled'].includes(x.status) : f === 'done' ? ['completed', 'ended early'].includes(x.status) : x.status === f)) && match('prepay', x.doc.no, x.who, x.l.desc, ACC(x.l.acc).name, ACC(x.l.amAcc).name)); })();
+    const openSrc = x => x.col === 'bills' ? billForm(x.doc.id) : x.col === 'money' ? moneyView(x.doc.id) : journalForm(x.doc.id);
+    $$('[data-src]', el).forEach(a => a.onclick = e => { e.preventDefault(); openSrc(all[+a.dataset.src]); });
+    $$('[data-sch]', el).forEach(b => b.onclick = () => prepayScheduleView(all[+b.dataset.sch]));
+    $$('[data-set]', el).forEach(b => b.onclick = () => prepaySetPeriod(all[+b.dataset.set]));
+    $$('[data-stop]', el).forEach(b => b.onclick = () => prepayStop(all[+b.dataset.stop]));
+    const exportRows = () => prepaySchedules().map(x => [x.doc.no, x.doc.date, x.who, x.l.desc || '', accName(x.l.acc), x.l.amAcc ? accName(x.l.amAcc) : '', x.l.amFrom || '', x.l.amTo || '', x.base, x.released, x.remaining, x.status]);
+    $('#ppcsv', el).onclick = () => downloadCSV('prepayments_' + today() + '.csv', ['Source', 'Date', 'Supplier / details', 'Description', 'Prepaid account', 'Expense account', 'From', 'To', 'Cost', 'Released to date', 'Remaining', 'Status'], exportRows());
+    $('#pppdf', el).onclick = () => { const C = company(), L = prepaySchedules(); downloadPDF({ title: 'PREPAYMENTS SCHEDULE', subtitle: C.name, subtitle2: 'As at ' + fdate(today()) + ' · AED', table: { size: 7, cols: [{ h: 'Source', w: 12 }, { h: 'Supplier / details', w: 20 }, { h: 'Expense account', w: 16 }, { h: 'Period', w: 18 }, { h: 'Cost', w: 11, a: 'r' }, { h: 'Released', w: 11, a: 'r' }, { h: 'Remaining', w: 12, a: 'r' }], rows: [...L.map(x => [x.doc.no, x.who + (x.l.desc ? ' – ' + x.l.desc : ''), x.l.amAcc ? ACC(x.l.amAcc).name : '—', x.sched ? fdate(x.l.amFrom) + ' – ' + fdate(x.l.amTo) : 'not set', fmt(x.base), fmt(x.released), fmt(x.remaining)]), { c: ['Total', '', '', '', fmt(L.reduce((s, x) => s + x.base, 0)), fmt(L.reduce((s, x) => s + x.released, 0)), fmt(L.reduce((s, x) => s + x.remaining, 0))], b: 1, fill: '#eef2f6' }, { c: ['Balance of prepayment accounts in the books', '', '', '', '', '', fmt(prepayLedger())], b: 1 }] }, cg: 'This is a computer-generated schedule prepared from the books of account under the IFRS for SMEs Accounting Standard and does not require a signature.', docRef: 'Prepayments ' + today() }, 'Prepayments_' + today() + '.pdf'); };
+  }
+};
+function prepayScheduleView(x) {
+  let cum = 0; const T = today();
+  Modal.open({ title: 'Release schedule – ' + esc(x.doc.no), size: 'mid', body: `<div class="kv" style="margin-bottom:12px"><span>Supplier / details</span><b>${esc(x.who)}${x.l.desc ? ' – ' + esc(x.l.desc) : ''}</b><span>From → to</span><div>${esc(accName(x.l.acc))} → ${esc(accName(x.l.amAcc))}</div><span>Period</span><div>${fdate(x.l.amFrom)} – ${fdate(x.l.amTo)}${x.l.amStop ? ' (ended ' + fdate(x.l.amStop) + ')' : ''}</div><span>Cost</span><b>AED ${fmt(x.base)}</b></div>
+    <table class="t"><thead><tr><th>Month</th><th>Posting date</th><th>Account</th><th class="n">Released</th><th class="n">Cumulative</th><th class="n">Remaining</th><th></th></tr></thead><tbody>${x.parts.map(p => { cum = r2(cum + p.v); return `<tr style="${p.d > T ? 'opacity:.6' : ''}"><td>${esc(p.lbl)}</td><td>${fdate(p.d)}</td><td class="small">${esc(ACC(p.acc).name)}</td><td class="n">${fmt(p.v)}</td><td class="n">${fmt(cum)}</td><td class="n">${fmt(x.base - cum)}</td><td class="small muted">${p.d > T ? 'scheduled' : 'posted'}</td></tr>`; }).join('')}</tbody></table>`, foot: '<span class="grow"></span><button class="btn" onclick="Modal.close()">Close</button>' });
+}
+async function prepayEdit(x, patch) {
+  const doc = clone(S[x.col][x.doc.id]); Object.assign(doc.lines[x.i], patch); await Store.save(x.col, doc);
+}
+async function prepaySetPeriod(x) {
+  const l = { ...x.l }; amDefaults(l); const L = company().lockDate;
+  if (x.sched && L && x.l.amFrom <= L) return toast('This schedule has releases in the locked period – use “End early” to change it, or change the lock date.', 1);
+  const v = await promptDlg((x.sched ? 'Edit release period – ' : 'Set release period – ') + x.doc.no, `<div class="small muted">${esc(x.who)} · AED ${fmt(x.base)} on ${esc(ACC(x.l.acc).name)}</div>${fDate('Period covered from', 'amFrom', x.l.amFrom || (L && l.amFrom <= L ? addDays(L, 1) : l.amFrom))}${fDate('to', 'amTo', l.amTo)}${fAcc('Release into expense account', 'amAcc', l.amAcc, a => a.type === 'expense')}${L ? `<div class="small muted">Books are locked to ${fdate(L)} – the release must start after that.</div>` : ''}`, 'Save schedule');
+  if (!v) return; if (!v.amFrom || !v.amTo || v.amTo < v.amFrom) return toast('Enter a valid period', 1); if (L && v.amFrom <= L) return toast('Start the release after the lock date ' + fdate(L), 1);
+  await prepayEdit(x, { amFrom: v.amFrom, amTo: v.amTo, amAcc: v.amAcc, amStop: '', amStopAcc: '' }); toast('Release schedule saved');
+}
+async function prepayStop(x) {
+  const v = await promptDlg('End prepayment early – ' + x.doc.no, `<div class="small muted">Use when a lease is terminated, a policy is cancelled or a service ends early. Releases stop on the date below and the unreleased balance goes to the account you choose (expense, or a receivable if the supplier will refund it).</div>${fDate('End date', 'd', today())}${fAcc('Unreleased balance to', 'acc', x.l.amAcc, a => a.type === 'expense' || a.group === 'curr' || a.group === 'recv')}`, 'End now');
+  if (!v || !lockOK(v.d)) return; if (v.d < x.l.amFrom || v.d >= x.l.amTo) return toast('The end date must fall inside the period', 1);
+  await prepayEdit(x, { amStop: v.d, amStopAcc: v.acc }); toast('Prepayment ended – balance released on ' + fdate(v.d));
+}
+function openingPrepayment() {
+  const C = company(), d = C.goLive ? addDays(C.goLive, -1) : today();
+  journalForm(null, { id: uid(), status: 'posted', date: d, memo: 'Opening prepayment', lines: [{ acc: '1130', desc: 'e.g. Warehouse rent paid in advance', dr: '', amFrom: C.goLive || today(), amTo: '', amAcc: '5000' }, { acc: '3900', desc: 'Opening balance', cr: '' }] });
+}
+
 /* ================= Start afresh (after testing) =================
    Turns the warehouse link off first so nothing is re-imported mid-way, deletes every record and attached document,
    and can keep the set-up (company profile, chart of accounts, service catalogue, quotation settings). */
@@ -2496,7 +2754,7 @@ async function startAfresh() {
       const cols = [...COLS.filter(c => c !== 'meta' && (c !== 'quotes' || v.q)), 'files', 'meta'];
       for (const c of cols) { const sn = await FBC(c).get(); for (let i = 0; i < sn.docs.length; i += 400) { const b = FS.batch(); sn.docs.slice(i, i + 400).forEach(d => { b.delete(d.ref); n++; }); await b.commit(); } }
     } else {
-      for (const c of COLS) for (const id of Object.keys(S[c])) { await Store.remove(c, id); n++; }
+      Store._force = true; try { for (const c of COLS) for (const id of Object.keys(S[c])) { await Store.remove(c, id); n++; } } finally { Store._force = false; }
       try { if (MODE === 'cloud') { const sn = await DBH.collection('files').get(); for (const d of sn.docs) { await DBH.collection('files').doc(d.id).delete(); n++; } } else { const db = await Files.idb(); db.transaction('c', 'readwrite').objectStore('c').clear(); } } catch (e) { }
     }
     if (keep) for (const [id, doc] of Object.entries(keep)) if (doc) await Store.save('meta', { ...doc, id });
@@ -2520,7 +2778,7 @@ function boot() {
    and posts them into the books with deterministic ids (wms_<no>), so every open copy of the
    accounts page can sync without creating duplicates. Nothing is written back to the WMS. */
 const WMS = {
-  inv: {}, pay: {}, recCache: {}, unsubs: [], running: false, again: false, t: 0, lastRun: '', status: 'off', issues: [], counts: { inv: 0, rct: 0, dep: 0, upd: 0 },
+  inv: {}, pay: {}, recCache: {}, refused: {}, unsubs: [], running: false, again: false, t: 0, lastRun: '', status: 'off', issues: [], counts: { inv: 0, rct: 0, dep: 0, upd: 0 },
   cfg() { const C = company(); return { on: false, from: C.goLive || fyRange(today()).from, revAcc: '4000', otherAcc: '4010', discAcc: '4090', depAcc: '2040', modeAcc: { 'Cash': '1000', 'Card': '1020', 'Bank transfer': '1020', 'Cheque': '1020' }, autoApply: true, ...(C.wms || {}) }; },
   sid: s => 'wms_' + String(s || '').replace(/[^A-Za-z0-9_-]/g, '_'),
   stop() { this.unsubs.forEach(f => f()); this.unsubs = []; this.status = 'off'; this.started = ''; },
@@ -2588,7 +2846,6 @@ const WMS = {
         if (ex && ex.wmsHash === hash) continue;
         if (ex && C.lockDate && ex.date <= C.lockDate && (ex.wmsHash || '').replace(/^v2\|/, '').startsWith(fin)) continue; // detail refresh only – keep locked periods untouched
         if (ex && C.lockDate && ex.date <= C.lockDate) { issues.push(`${w.no} was changed in the warehouse system but is in a locked period — not updated.`); continue; }
-        if (!ex && C.lockDate && w.date <= C.lockDate) issues.push(`${w.no} (${fdate(w.date)}) falls in a locked / filed VAT period — imported; report it through the next return or a voluntary disclosure.`);
         if (Math.abs(r2(taxable + vat) - total) > 0.011) issues.push(`${w.no}: taxable + VAT ≠ total in the warehouse record (${fmt(taxable)} + ${fmt(vat)} vs ${fmt(total)}).`);
         const cust = S.customers[custId];
         const per = w.from && w.to ? `${fdate(w.from)} – ${fdate(w.to)}` : '';
@@ -2602,7 +2859,9 @@ const WMS = {
           notes: 'Issued from the CityCube warehouse system' + (w.cid ? ' · storage ref ' + w.cid : '')
         };
         if (vat === 0 && taxable > 0) issues.push(`${w.no} has no VAT — posted as zero-rated. Check it is not a standard-rated supply.`);
-        await Store.save('invoices', inv); ex ? this.counts.upd++ : this.counts.inv++;
+        if (ex && !(ex.wmsHash || '').replace(/^v2\|/, '').startsWith(fin)) { inv.history = [...(ex.history || []), { at: new Date().toISOString(), date: ex.date, custId: ex.custId, net: ex.net, vat: ex.vat, total: ex.totalAed }]; issues.push(`${w.no} was changed in the warehouse system after issue (was AED ${fmt(ex.totalAed)}, now AED ${fmt(inv.totalAed)}). The books follow the warehouse system; the previous version is kept in the invoice history. Corrections to an issued tax invoice should be made with a credit note.`); }
+        if (this.refused[id] === hash + C.lockDate || !lockGuard('invoices', inv, id, true)) { this.refused[id] = hash + C.lockDate; issues.push(`${w.no} (${fdate(w.date)}) not imported: it falls in a locked period. Unlock the period briefly to let it sync, or ask your accountant how to report it (next VAT return for small errors, voluntary disclosure otherwise).`); continue; }
+        await Store.save('invoices', inv, { checked: 1 }); ex ? this.counts.upd++ : this.counts.inv++;
       }
       // 2. Receipts & security deposits
       for (const p of Object.values(this.pay).sort((a, b) => String(a.no).localeCompare(String(b.no)))) {
@@ -2611,12 +2870,11 @@ const WMS = {
         const hash = [p.date, p.cid, amt, p.mode, p.type, p.forInv, p.void ? 1 : 0, ...(p.chqDate || p.chq ? [p.chqDate || '', p.chq || '', p.bank || ''] : [])].join('|') + (p.type === 'Security deposit' ? '|d2' : '');
         if (p.type === 'Security deposit') {
           const ex = S.money[id]; if (ex && ex.wmsHash === hash) continue;
-          if (ex && C.lockDate && ex.date <= C.lockDate) { issues.push(`Deposit ${p.no} changed in a locked period — not updated.`); continue; }
-          await Store.save('money', { ...(ex || {}), id, src: 'wms', wmsHash: hash, no: p.no, status: p.void ? 'void' : 'posted', dir: 'in', date: p.date, acc, rcptMethod: p.mode || '', chqNo: p.ref || '', payee: p.customer || '', ref: p.ref || '', memo: `Security deposit – storage ref ${p.cid}${p.note ? ' · ' + p.note : ''}`, lines: [{ acc: c.depAcc, desc: 'Refundable security deposit ' + (p.cid || ''), net: amt, vat: 'OS', vatAmt: 0 }], net: amt, vat: 0, total: amt });
-          ex ? this.counts.upd++ : this.counts.dep++; continue;
+          const dep = { ...(ex || {}), id, src: 'wms', wmsHash: hash, no: p.no, status: p.void ? 'void' : 'posted', dir: 'in', date: p.date, acc, rcptMethod: p.mode || '', chqNo: p.ref || '', payee: p.customer || '', ref: p.ref || '', memo: `Security deposit – storage ref ${p.cid}${p.note ? ' · ' + p.note : ''}`, lines: [{ acc: c.depAcc, desc: 'Refundable security deposit ' + (p.cid || ''), net: amt, vat: 'OS', vatAmt: 0 }], net: amt, vat: 0, total: amt };
+          if (this.refused[id] === hash + C.lockDate || !lockGuard('money', dep, id, true)) { this.refused[id] = hash + C.lockDate; issues.push(`Deposit ${p.no} (${fdate(p.date)}) not imported: locked period.`); continue; }
+          await Store.save('money', dep, { checked: 1 }); ex ? this.counts.upd++ : this.counts.dep++; continue;
         }
         const ex = S.receipts[id]; if (ex && ex.wmsHash === hash) continue;
-        if (ex && C.lockDate && ex.date <= C.lockDate) { issues.push(`Receipt ${p.no} changed in a locked period — not updated.`); continue; }
         const custId = await this.customer(p.cid, p);
         let allocations = [];
         if (!p.void) {
@@ -2625,8 +2883,9 @@ const WMS = {
         }
         const isPdc = p.mode === 'Cheque' && p.chqDate && p.chqDate > p.date, chqSt = p.chq === 'Cleared' ? 'cleared' : p.chq === 'Bounced' ? 'bounced' : null;
         const method = p.mode === 'Cash' ? 'cash' : p.mode === 'Card' ? 'card' : isPdc ? 'pdc' : p.mode === 'Cheque' ? 'cheque' : 'bank';
-        await Store.save('receipts', { ...(ex || {}), id, src: 'wms', wmsHash: hash, no: p.no, status: p.void ? 'void' : 'posted', date: p.date, custId, amount: amt, method, acc, chqNo: p.ref || '', memo: `${p.type || 'Payment'}${p.forInv ? ' · ' + p.forInv : ''}${p.note ? ' · ' + p.note : ''}${p.void ? ' · VOID: ' + (p.voidReason || '') : ''}`, allocations, pdcStatus: chqSt || (ex && ex.pdcStatus) || 'pending', ...(p.mode === 'Cheque' && p.chqDate ? { chqDate: p.chqDate, chqBank: p.bank || '' } : {}), ...(isPdc && chqSt === 'cleared' ? { clearDate: String(p.chqAt || p.chqDate).slice(0, 10) } : {}), ...(chqSt === 'bounced' ? { bounceDate: String(p.voidAt || p.chqAt || today()).slice(0, 10) } : {}) });
-        ex ? this.counts.upd++ : this.counts.rct++;
+        const rv = { ...(ex || {}), id, src: 'wms', wmsHash: hash, no: p.no, status: p.void ? 'void' : 'posted', date: p.date, custId, amount: amt, method, acc, chqNo: p.ref || '', memo: `${p.type || 'Payment'}${p.forInv ? ' · ' + p.forInv : ''}${p.note ? ' · ' + p.note : ''}${p.void ? ' · VOID: ' + (p.voidReason || '') : ''}`, allocations, pdcStatus: chqSt || (ex && ex.pdcStatus) || 'pending', ...(p.mode === 'Cheque' && p.chqDate ? { chqDate: p.chqDate, chqBank: p.bank || '' } : {}), ...(isPdc && chqSt === 'cleared' ? { clearDate: String(p.chqAt || p.chqDate).slice(0, 10) } : {}), ...(chqSt === 'bounced' ? { bounceDate: String(p.voidAt || p.chqAt || today()).slice(0, 10) } : {}) };
+        if (this.refused[id] === hash + C.lockDate || !lockGuard('receipts', rv, id, true)) { this.refused[id] = hash + C.lockDate; issues.push(`Receipt ${p.no} (${fdate(p.date)}) not imported: locked period.`); continue; }
+        await Store.save('receipts', rv, { checked: 1 }); ex ? this.counts.upd++ : this.counts.rct++;
         if (!ex && !p.void) { const d = dupReceipts(S.receipts[id]); if (d.length) issues.push(`Warehouse receipt ${p.no} (${p.customer}, AED ${fmt(amt)}) looks like ${d.map(x => x.no).join(', ')} already entered in the accounts — void one of them if it is the same payment.`); }
       }
       // 3. Apply unapplied warehouse receipts (advances) to open invoices, oldest first
@@ -2638,10 +2897,11 @@ const WMS = {
           for (const r0 of rs) {
             const r = clone(r0); let left = rcptUnalloc(r), changed = false;
             for (const i of open) { if (left <= 0.004) break; const b = invBal(i); if (b <= 0.004) continue; const a = r2(Math.min(left, b)); const ex = r.allocations.find(x => x.invId === i.id); if (ex) ex.amt = r2(ex.amt + a); else r.allocations.push({ invId: i.id, amt: a }); left = r2(left - a); changed = true; S.receipts[r.id] = r; }
-            if (changed) { await Store.save('receipts', r); }
+            if (changed) { try { await Store.save('receipts', r); } catch (e) { } }
           }
         }
       }
+      const wk = addDays(today(), -30); list('invoices', i => i.src === 'wms' && (i.history || []).some(h => h.at.slice(0, 10) >= wk) && !issues.some(x => x.startsWith(i.no + ' was changed'))).forEach(i => issues.push(`${i.no} was changed in the warehouse system after issue (history kept on the invoice).`));
       // 4. Missing in WMS (deleted there) — flag only
       list('invoices', i => i.src === 'wms' && i.date >= c.from && !this.inv[i.wmsNo]).forEach(i => issues.push(`${i.no} exists in the books but is no longer in the warehouse system. Issued tax invoices should be cancelled with a credit note, not deleted.`));
       this.issues = issues; this.lastRun = new Date().toISOString(); this.status = 'live';
