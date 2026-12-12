@@ -1513,19 +1513,36 @@ function customerForm(id) {
     }
   });
 }
+function custDeposits(c) { // refundable deposits received / refunded for a customer (2040 or the configured deposit account)
+  const depA = WMS.cfg().depAcc || '2040', nm = (c.name || '').trim().toLowerCase();
+  return list('money', m => m.status === 'posted' && (m.lines || []).some(l => l.acc === depA) && (m.custId === c.id || (m.src === 'wms' && c.cid && (m.memo || '').includes('storage ref ' + c.cid)) || (m.src !== 'wms' && nm && (m.payee || '').trim().toLowerCase() === nm)))
+    .map(m => { const v = r2((m.lines || []).filter(l => l.acc === depA).reduce((t, l) => t + num(l.net), 0)) * (m.dir === 'in' ? 1 : -1); return { m, v }; });
+}
+function custTxns(c) {
+  const T = []; const id = c.id;
+  list('invoices', i => i.custId === id && i.status === 'issued').forEach(i => T.push({ d: i.date, type: i.opening ? 'Opening invoice' : 'Tax invoice', no: i.no, det: (i.lines || [])[0] ? (i.lines[0].desc || '') + (i.lines.length > 1 ? ` +${i.lines.length - 1} more` : '') : '', dr: i.totalAed, st: pill(invStatus(i)) + ` <span class="small muted">bal ${fmt(invBal(i))}</span>`, src: 'INV', sid: i.id, k: 'inv' }));
+  list('creditnotes', x => x.custId === id && x.status === 'issued').forEach(x => T.push({ d: x.date, type: 'Credit note', no: x.no, det: (S.invoices[x.invId] || {}).no ? 'on ' + S.invoices[x.invId].no : '', cr: x.totalAed, src: 'CN', sid: x.id, k: 'cn' }));
+  list('receipts', r => r.custId === id && r.status === 'posted').forEach(r => { T.push({ d: r.date, type: 'Receipt', no: r.no, det: [r.method && r.method.toUpperCase(), r.chqNo, (r.allocations || []).map(a => (S.invoices[a.invId] || {}).no).filter(Boolean).join(', ')].filter(Boolean).join(' · '), cr: r.amount, st: r.pdcStatus === 'bounced' ? pill('bounced') : r.method === 'pdc' && r.pdcStatus !== 'cleared' ? pill('pdc') : '', src: 'RV', sid: r.id, k: 'rv' });
+    if (r.pdcStatus === 'bounced' && r.bounceDate) T.push({ d: r.bounceDate, type: 'Cheque returned', no: r.no, det: r.chqNo || '', dr: r.amount, src: 'RV', sid: r.id, k: 'rv' }); });
+  list('writeoffs', w => w.custId === id && w.status === 'posted').forEach(w => T.push({ d: w.date, type: w.kind === 'fx' ? 'Exchange difference' : 'Bad-debt write-off', no: w.ref, det: '', cr: r2(num(w.net) + num(w.vat)), src: 'WO', sid: w.id, k: 'wo' }));
+  custDeposits(c).forEach(({ m, v }) => T.push({ d: m.date, type: v >= 0 ? 'Security deposit received' : 'Security deposit refunded', no: m.no, det: 'held separately – not on the customer balance', dep: v, src: 'MV', sid: m.id, k: 'dep' }));
+  return T.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
+}
 function customerView(id) {
   const c = S.customers[id]; const T = today(); const invs = list('invoices', i => i.custId === id && i.status !== 'void').sort((a, b) => b.date.localeCompare(a.date));
   Modal.open({
-    title: esc(c.name), body: `<div class="grid g3"><div class="card kpi"><div class="l">Balance</div><div class="v"><small>AED</small>${fmt(partyBal('1100', id))}</div></div><div class="card kpi"><div class="l">Invoiced (all time)</div><div class="v"><small>AED</small>${fmt(invs.filter(i => i.status === 'issued').reduce((s, i) => s + i.totalAed, 0))}</div></div><div class="card kpi"><div class="l">Credit limit</div><div class="v"><small>AED</small>${fmt(c.creditLimit || 0)}</div></div></div>
+    title: esc(c.name), body: `<div class="grid g3"><div class="card kpi"><div class="l">Balance</div><div class="v"><small>AED</small>${fmt(partyBal('1100', id))}</div></div><div class="card kpi"><div class="l">Invoiced (all time)</div><div class="v"><small>AED</small>${fmt(invs.filter(i => i.status === 'issued').reduce((s, i) => s + i.totalAed, 0))}</div></div><div class="card kpi"><div class="l">Security deposit held</div><div class="v"><small>AED</small>${fmt(custDeposits(c).reduce((t, x) => t + x.v, 0))}</div></div></div>
     <div class="kv" style="margin:14px 0"><span>TRN</span><b>${esc(c.trn || 'Not registered')}</b><span>Address</span><div>${esc(c.address || '')} ${esc(c.emirate || '')}</div><span>Contact</span><div>${esc([c.contact, c.phone, c.email].filter(Boolean).join(' · '))}</div></div>
     ${attSection('customers', id)}<div class="sect">Statement of account</div><div class="row">${fDate('From', 'from', fyRange(T).from)}${fDate('To', 'to', T)}<button class="btn" id="stv" style="align-self:flex-end">Preview</button><button class="btn pri" id="stp" style="align-self:flex-end">${ico('pdf')}Download PDF</button></div>
-    <div class="sect">Invoices</div><table class="t"><thead><tr><th>No.</th><th>Date</th><th>Due</th><th class="n">Total</th><th class="n">Balance</th><th></th></tr></thead><tbody>${invs.map(i => `<tr class="click" data-inv="${i.id}"><td>${esc(i.no || 'Draft')}</td><td>${fdate(i.date)}</td><td>${fdate(i.due)}</td><td class="n">${fmt(i.totalAed)}</td><td class="n">${fmt(invBal(i))}</td><td>${pill(invStatus(i))}</td></tr>`).join('') || '<tr><td colspan=6 class="muted">No invoices</td></tr>'}</tbody></table><div id="stprev" style="margin-top:12px"></div>`,
+    <div class="sect" style="display:flex;align-items:center;gap:10px">All transactions<span class="grow"></span><select class="inp" id="ctf" style="width:auto">${opts([['all', 'All'], ['inv', 'Invoices'], ['rv', 'Receipts'], ['dep', 'Security deposits'], ['cn', 'Credit notes'], ['wo', 'Write-offs']], 'all')}</select></div>
+    <div class="tw"><table class="t" id="ctt"><thead><tr><th>Date</th><th>Type</th><th>No.</th><th>Details</th><th class="n">Charged</th><th class="n">Paid / credited</th><th class="n">Deposit</th><th></th></tr></thead><tbody>${custTxns(c).map(t => `<tr class="click" data-k="${t.k}" data-src="${t.src}" data-sid="${esc(t.sid)}"><td style="white-space:nowrap">${fdate(t.d)}</td><td>${esc(t.type)}</td><td style="white-space:nowrap"><b>${esc(t.no || '')}</b></td><td class="small">${esc(t.det || '')}</td><td class="n">${t.dr ? fmt(t.dr) : ''}</td><td class="n">${t.cr ? fmt(t.cr) : ''}</td><td class="n">${t.dep ? fmt(t.dep) : ''}</td><td>${t.st || ''}</td></tr>`).join('') || '<tr><td colspan=8 class="muted">No transactions yet</td></tr>'}</tbody></table></div><div id="stprev" style="margin-top:12px"></div>`,
     foot: `<button class="btn" onclick="customerForm('${id}')">Edit</button><span class="grow"></span><button class="btn" onclick="receiptForm(null,'${id}')">Receive payment</button><button class="btn acc" onclick="invoiceForm(null,'${id}')">New invoice</button>`,
     mount(m) {
       const rng = () => ({ from: $('[data-k=from]', m).value, to: $('[data-k=to]', m).value });
       $('#stv', m).onclick = () => { const r = rng(); $('#stprev', m).innerHTML = previewDoc(statementModel(id, r.from, r.to)); };
       $('#stp', m).onclick = () => { const r = rng(); downloadPDF(statementModel(id, r.from, r.to), `Statement_${(c.code || c.name).replace(/\W+/g, '_')}_${r.to}.pdf`); };
-      $$('[data-inv]', m).forEach(r => r.onclick = () => invoiceView(r.dataset.inv));
+      $$('#ctt tr[data-src]', m).forEach(r => r.onclick = () => openSource(r.dataset.src, r.dataset.sid));
+      $('#ctf', m).onchange = e => $$('#ctt tr[data-k]', m).forEach(r => { r.style.display = e.target.value === 'all' || r.dataset.k === e.target.value ? '' : 'none'; });
     }
   });
 }
