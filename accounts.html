@@ -1286,7 +1286,7 @@ function auditLine(r) { return `<div class="muted small" style="margin-top:12px"
 let _pendingRender = false, _rt = 0;
 function route() { const h = (location.hash || '').slice(1); const v = h.split('-')[0]; return VIEWS[v] ? { v, sub: h.slice(v.length + 1) } : { v: 'dashboard', sub: '' }; }
 function go(v) { if (location.hash.slice(1) === v) render(); else location.hash = v; }
-function scheduleRender() { clearTimeout(_rt); _rt = setTimeout(() => { const a = document.activeElement; if (Modal.isOpen || (a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) { _pendingRender = true; return; } render(); }, 60); }
+function scheduleRender() { clearTimeout(_rt); _rt = setTimeout(() => { const a = document.activeElement; if (Modal.isOpen || (a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName) && !/checkbox|radio/.test(a.type))) { _pendingRender = true; return; } render(); }, 60); }
 function render() {
   _pendingRender = false;
   if (!Store.ready) { $('#view').innerHTML = '<div class="loading"><div><div class="spin"></div>Loading accounts…</div></div>'; return; }
@@ -1310,7 +1310,7 @@ function render() {
   window.scrollTo(0, sc);
   $('#side').classList.remove('open');
 }
-document.addEventListener('focusout', () => { if (_pendingRender && !Modal.isOpen) setTimeout(() => { const a = document.activeElement; if (!(a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) && !Modal.isOpen) render(); }, 50); });
+document.addEventListener('focusout', () => { if (_pendingRender && !Modal.isOpen) setTimeout(() => { const a = document.activeElement; if (!(a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName) && !/checkbox|radio/.test(a.type)) && !Modal.isOpen) render(); }, 50); });
 document.addEventListener('input', e => { const s = e.target.dataset && e.target.dataset.search; if (s !== undefined) { UI.search[s] = e.target.value; const pos = e.target.selectionStart; render(); const n = $(`[data-search="${s}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } });
 window.addEventListener('hashchange', () => { if (Modal.isOpen) Modal.close(); render(); window.scrollTo(0, 0); });
 
