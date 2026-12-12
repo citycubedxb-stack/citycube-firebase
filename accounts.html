@@ -407,6 +407,9 @@ const Store = {
     try { if (window.claude && window.claude.use) { db = await window.claude.use('db'); USER = await window.claude.use('user'); } } catch (e) { db = null; }
     if (USER) { try { UID = await USER.id(); } catch (e) { } try { const c = await USER.can('data.write'); if (c === false) CAN_WRITE = false; } catch (e) { } }
     if (!db && FBCFG()) return this._initFirebase(onChange);
+    // Hosted copy (GitHub Pages) on a device that has never connected: ask for the Firebase link instead of starting separate local books
+    let offline = false; try { offline = sessionStorage.getItem('cc_offline') === '1'; } catch (e) { }
+    if (!db && /^https?:$/.test(location.protocol) && !/claude\.(ai|site)|claudeusercontent/.test(location.hostname) && !offline) { MODE = 'needcfg'; this.ready = true; VER++; return onChange(); }
     if (db) {
       DBH = db; MODE = 'cloud';
       let pending = new Set(COLS);
@@ -1176,6 +1179,7 @@ function render() {
   _pendingRender = false;
   if (!Store.ready) { $('#view').innerHTML = '<div class="loading"><div><div class="spin"></div>Loading accounts…</div></div>'; return; }
   const sy0 = $('#sync');
+  if (MODE === 'needcfg') { $('#top h1').textContent = 'Connect this device'; $('#nav').innerHTML = ''; sy0.className = ''; sy0.innerHTML = '<i></i>Not connected'; return renderNeedCfg(); }
   if (MODE === 'login') { $('#top h1').textContent = 'Sign in'; $('#nav').innerHTML = ''; sy0.className = ''; sy0.innerHTML = '<i></i>Firebase'; return renderLogin(); }
   if (MODE === 'fberr') { $('#top h1').textContent = 'Connection problem'; $('#nav').innerHTML = ''; sy0.className = 'err'; sy0.innerHTML = '<i></i>Firebase error' + (FBUSER ? ` <button class="btn sm" onclick="AU.signOut()">Sign out</button>` : ''); $('#view').innerHTML = `<div class="setup card"><div class="bd"><div class="alert bad"><span class="ic">!</span><div><b>Cannot open the books</b>${esc(Store.err || '')}</div></div><div id="diag" class="grid" style="gap:6px;margin-top:12px"></div>${firestoreRulesHelp()}</div></div>`; fbDiag(); return; }
   if (!S.meta.company) { $('#top h1').textContent = 'Welcome'; $('#nav').innerHTML = ''; return renderSetup(); }
@@ -1198,6 +1202,18 @@ document.addEventListener('focusout', () => { if (_pendingRender && !Modal.isOpe
 document.addEventListener('input', e => { const s = e.target.dataset && e.target.dataset.search; if (s !== undefined) { UI.search[s] = e.target.value; const pos = e.target.selectionStart; render(); const n = $(`[data-search="${s}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } });
 window.addEventListener('hashchange', () => { if (Modal.isOpen) Modal.close(); render(); window.scrollTo(0, 0); });
 
+/* ---------- First visit on a new device ---------- */
+function renderNeedCfg() {
+  const wms = location.pathname.replace(/[^/]*$/, '');
+  $('#view').innerHTML = `<div class="setup card" style="max-width:620px"><div class="hd"><h3>Connect this device to CityCube</h3></div><div class="bd grid" style="gap:14px">
+    <div class="muted">This browser has not been connected to the company's Firebase database yet. It is a one-time step per computer or phone.</div>
+    <div class="alert"><span class="ic">1</span><div><b>Easiest: open the Storage Manager once</b>If the warehouse system has already been set up on this device, just reload this page. Otherwise open it, complete its one-time device setup, then come back here.<div style="margin-top:8px"><a class="btn sm pri" href="${esc(wms)}">Open Storage Manager</a> <button class="btn sm" onclick="location.reload()">Reload this page</button></div></div></div>
+    <div class="alert"><span class="ic">2</span><div><b>Or paste the Firebase config here</b>From Firebase console → Project settings → Your apps (ask an admin).<div style="margin-top:8px">${fArea('', 'cfg', '', { rows: 5, a: { placeholder: 'const firebaseConfig = { apiKey: "…", authDomain: "…", projectId: "…", … };' } })}<button class="btn sm pri" id="ncgo" style="margin-top:6px">Connect</button></div></div></div>
+    <div class="small muted">After connecting, sign in with your own email and password. Ask an admin if you don't have a login or can't open the books.</div>
+    <div class="small"><a href="#" id="ncoff" class="muted">Continue without connecting (this browser only – for testing)</a></div></div></div>`;
+  $('#ncgo').onclick = () => { const c = parseFbCfg($('[data-k=cfg]').value); if (!c) return toast('That does not look like a Firebase config (needs apiKey and projectId)', 1); localStorage.setItem('cc_fbcfg', JSON.stringify(c)); location.reload(); };
+  $('#ncoff').onclick = e => { e.preventDefault(); try { sessionStorage.setItem('cc_offline', '1'); } catch (x) { } location.reload(); };
+}
 /* ---------- Firebase sign-in ---------- */
 function renderLogin(msg) {
   $('#view').innerHTML = `<div class="setup card" style="max-width:440px"><div class="hd"><h3>Staff sign-in</h3></div><div class="bd grid" style="gap:12px">
