@@ -2170,6 +2170,21 @@ VIEWS.accounts = {
     ${Object.keys(T).map(t => `<tr class="hd2"><td colspan="5">${T[t]}</td></tr>` + accounts().filter(a => a.type === t && match('accounts', a.code, a.name)).map(a => `<tr class="click" onclick="accountForm('${a.code}')"><td>${a.code}</td><td><b>${esc(a.name)}</b>${a.sys ? ' <span class="pill">system</span>' : ''}${a.inactive ? ' <span class="pill">inactive</span>' : ''}</td><td class="small muted">${esc(GROUPS[a.group] || '')}</td><td class="small">${a.ct ? a.ct + '% non-deductible for CT' : ''}</td><td class="n">${used.has(a.code) ? fmt(b[a.code] || 0) : '<span class="muted">–</span>'}</td></tr>`).join('')).join('')}</tbody></table></div>`;
   }
 };
+function accRefs(code) { // records (incl. drafts, templates, supplier defaults) that point at an account
+  const hits = []; const KEY = /^(acc|cat|amAcc|amStopAcc|from|to|defAcc|incomeAcc|expAcc|bankAcc)$/;
+  const scan = (o, where) => { if (!o || typeof o !== 'object') return false; for (const [k, v] of Object.entries(o)) { if (KEY.test(k) && v === code) return true; if (v && typeof v === 'object' && scan(v, where)) return true; } return false; };
+  for (const c of COLS) { if (c === 'meta' || c === 'files') continue; for (const r of Object.values(S[c] || {})) if (scan(r)) hits.push((r.no || r.name || r.id) + ' (' + c + ')'); }
+  return hits;
+}
+async function deleteAccount(code) {
+  const a = ACC(code); if (!a) return; if (a.sys) return toast('System accounts are used by the app\'s automatic postings and cannot be deleted. Tick "Inactive" to hide it instead.', 1);
+  if (!deleteAccount.appCodes) { deleteAccount.appCodes = new Set(); [...document.scripts].forEach(sc => { const t = sc.textContent; const COA = t.indexOf('const COA_DEFAULT'); (t.slice(0, COA) + t.slice(t.indexOf('];', COA))).replace(/'(\d{4})'/g, (_, c) => deleteAccount.appCodes.add(c)); }); }
+  if (deleteAccount.appCodes.has(code)) return toast('The app posts to this account automatically (e.g. depreciation, VAT, exchange differences), so it cannot be deleted. Rename it or tick "Inactive" if you do not use it.', 1);
+  if (postings().some(p => p.a === code)) return toast('This account has entries in the books, so it cannot be deleted (the audit trail must stay complete). Tick "Inactive" to hide it from pickers instead.', 1);
+  const refs = accRefs(code); if (refs.length) return toast('Still used by ' + refs.slice(0, 4).join(', ') + (refs.length > 4 ? ` and ${refs.length - 4} more` : '') + '. Change those first, or tick "Inactive".', 1);
+  if (!(await confirmDlg('Delete account ' + code + '?', esc(a.name) + ' has never been used and will be removed from the chart of accounts.', 'Delete', 1))) return;
+  await Store.save('meta', { id: 'coa', list: accounts().filter(x => x.code !== code) }); Modal.close(); toast('Account ' + code + ' deleted');
+}
 function accountForm(code) {
   const a = code ? clone(ACC(code)) : { code: '', name: '', type: 'expense', group: 'admin', cf: '' };
   const used = code && postings().some(p => p.a === code);
@@ -2177,7 +2192,7 @@ function accountForm(code) {
     title: code ? 'Edit account ' + code : 'New account', size: 'narrow', body: `<div class="fg" id="af" style="grid-template-columns:1fr 1fr">${fText('Code', 'code', a.code, { a: { disabled: !!code } })}${fText('Name', 'name', a.name)}
     ${fSel('Type', 'type', a.type, ['asset', 'liability', 'equity', 'income', 'expense'], { a: { disabled: !!a.sys || used } })}${fSel('Statement line', 'group', a.group, Object.entries(GROUPS), { a: { disabled: !!a.sys } })}
     ${fSel('Cash-flow class', 'cf', a.cf, [['', '— (P&L)'], ['cash', 'Cash & equivalents'], ['op', 'Operating (working capital)'], ['inv', 'Investing'], ['fin', 'Financing'], ['dep', 'Non-cash (acc. depreciation)']])}${fNum('CT non-deductible %', 'ct', a.ct || '')}${fChk('Bank account', 'bank', a.bank)}${fChk('Prepayment account – amortise automatically', 'prepay', a.prepay || (a.type === 'asset' && /prepa(id|y)/i.test(a.name || '')), { cls: 's2' })}${fChk('Inactive', 'inactive', a.inactive)}</div>`,
-    foot: `<span class="grow"></span><button class="btn" onclick="Modal.close()">Cancel</button><button class="btn pri" id="as">Save</button>`,
+    foot: `${code && !a.sys ? `<button class="btn dng" onclick="deleteAccount('${code}')">Delete</button>` : ''}<span class="grow"></span><button class="btn" onclick="Modal.close()">Cancel</button><button class="btn pri" id="as">Save</button>`,
     mount(m) {
       $('#as', m).onclick = async () => {
         const v = vals($('#af', m)); const L = clone(accounts());
