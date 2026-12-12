@@ -155,7 +155,7 @@ table.li .apin{border-radius:7px;padding:6px 7px;font-size:12.5px}.apin:focus{ou
 .apg{padding:7px 12px 3px;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--cyan-3)}
 .apo{display:flex;justify-content:space-between;gap:14px;padding:6px 12px;cursor:pointer}.apo.on,.apo:hover{background:var(--cyan-2)}.apb{color:#8a96a8;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
 tr.amrow td{padding:0 4px 10px!important;border:0}.amb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#f3f9fb;border:1px dashed #b9e3ee;border-radius:8px;padding:6px 10px;font-size:12px}.amb .amt{font-weight:800;color:var(--cyan-3)}.amb label{display:flex;align-items:center;gap:5px;color:var(--ink-2)}.amb input[type=date]{width:140px}.amb .ama{min-width:260px;flex:1}.amb .ama .ap{min-width:220px}.amb .amp{color:var(--ink-3)}
-</style></head><body>
+a.lnk{color:var(--navy,#133365);font-weight:600;text-decoration:underline dotted;text-underline-offset:3px}a.lnk:hover{color:var(--cyan,#3CB3D1)}</style></head><body>
 <div id="app"><aside id="side"><div class="brand"><img alt="CityCube Warehousing logo"><div><b>CityCube Warehousing</b><span>Accounts · UAE</span></div></div><nav id="nav"></nav><div class="hex"></div></aside>
 <main><header id="top"><button class="btn ghost menu-btn" id="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><h1>Loading…</h1><span class="sp"></span><div id="sync"><i></i>Connecting…</div></header><section id="view"></section></main></div>
 <div id="modal"></div><div id="dlg"></div><div id="toast"></div>
@@ -581,6 +581,22 @@ async function chequeReturned(id) {
   const r = clone(S.receipts[id]); const v = await promptDlg('Cheque returned ' + (r.chqNo || ''), fDate('Date returned by the bank', 'd', today()) + '<div class="small muted">The amount goes back onto the customer\'s account and is taken out of the bank. The receipt stays on file as returned.</div>', 'Record return');
   if (!v || !lockOK(v.d)) return; if (v.d < r.date) return toast('The return date cannot be before the receipt date', 1);
   Object.assign(r, { pdcStatus: 'bounced', bounceDate: v.d }); try { await Store.save('receipts', r); } catch (e) { return; } Modal.close(); toast('Returned cheque recorded');
+}
+function paymentView(id) { const p = S.payments[id]; if (!p) return; Modal.open({ title: 'Payment ' + esc(p.no), body: attSection('payments', p.id) + '<div style="height:12px"></div>' + previewDoc(paymentModel(p)) + auditLine(p), foot: `${p.status === 'posted' ? '<button class="btn dng" id="pv">Void</button>' : ''}<span class="grow"></span><button class="btn pri" id="pdf">${ico('pdf')}Download PDF</button>`, mount(m) { $('#pdf', m).onclick = () => downloadPDF(paymentModel(p), p.no + '.pdf'); if ($('#pv', m)) $('#pv', m).onclick = async () => { if (!lockOK(p.date)) return; if (await confirmDlg('Void ' + p.no + '?', 'Kept for audit; removed from the ledger.', 'Void', 1)) { await Store.save('payments', { ...clone(p), status: 'void', allocations: [] }); Modal.close(); } }; } });  }
+function openSource(src, id) { // drill down from any ledger line to the document that created it
+  const has = (c) => S[c] && S[c][id];
+  if (src === 'WO') { const w = S.writeoffs[id]; return w ? invoiceView(w.invId) : toast('Write-off not found', 1); }
+  if (has('invoices')) return invoiceView(id);
+  if (has('creditnotes')) return creditNoteView(id);
+  if (has('receipts')) return receiptView(id);
+  if (has('bills')) return billForm(id);
+  if (has('payments')) return paymentView(id);
+  if (has('money')) return moneyView(id);
+  if (has('journals')) return journalForm(id);
+  if (has('assets')) return assetForm(id);
+  if (has('vatreturns')) { UI.vatP = S.vatreturns[id].to; return go('vat'); }
+  if (has('transfers')) { const t = S.transfers[id]; return Modal.open({ title: 'Transfer ' + esc(t.no || ''), size: 'narrow', body: `<table class="t"><tbody><tr><td>Date</td><td>${fdate(t.date)}</td></tr><tr><td>From</td><td>${esc(accName(t.from))}</td></tr><tr><td>To</td><td>${esc(accName(t.to))}</td></tr><tr><td>Amount</td><td class="b">AED ${fmt(t.amount)}</td></tr><tr><td>Memo</td><td>${esc(t.memo || '')}</td></tr></tbody></table>` + auditLine(t), foot: '<span class="grow"></span><button class="btn" onclick="Modal.close()">Close</button>' }); }
+  toast('The source document for this entry was not found', 1);
 }
 /* ---------- Ledger: derive double-entry postings from source documents ---------- */
 let _pc = { v: -1, t: '', p: [] };
@@ -1965,7 +1981,7 @@ VIEWS.payments = {
   mount(el) {
     el.addEventListener('click', async e => {
       const c = e.target.closest('[data-clr]'); if (c) { e.stopPropagation(); const p = clone(S.payments[c.dataset.clr]); const v = await promptDlg('PDC presented ' + (p.chqNo || ''), fDate('Date debited by bank', 'd', p.chqDate || today()), 'Mark presented'); if (!v || !lockOK(v.d)) return; Object.assign(p, { pdcStatus: 'cleared', clearDate: v.d }); await Store.save('payments', p); return; }
-      const tr = e.target.closest('tr[data-p]'); if (tr) { const p = S.payments[tr.dataset.p]; Modal.open({ title: 'Payment ' + esc(p.no), body: attSection('payments', p.id) + '<div style="height:12px"></div>' + previewDoc(paymentModel(p)) + auditLine(p), foot: `${p.status === 'posted' ? '<button class="btn dng" id="pv">Void</button>' : ''}<span class="grow"></span><button class="btn pri" id="pdf">${ico('pdf')}Download PDF</button>`, mount(m) { $('#pdf', m).onclick = () => downloadPDF(paymentModel(p), p.no + '.pdf'); if ($('#pv', m)) $('#pv', m).onclick = async () => { if (!lockOK(p.date)) return; if (await confirmDlg('Void ' + p.no + '?', 'Kept for audit; removed from the ledger.', 'Void', 1)) { await Store.save('payments', { ...clone(p), status: 'void', allocations: [] }); Modal.close(); } }; } }); }
+      const tr = e.target.closest('tr[data-p]'); if (tr) paymentView(tr.dataset.p);
     });
   }
 };
@@ -2058,7 +2074,7 @@ VIEWS.banking = {
         <div class="grid" style="gap:8px;align-content:start"><button class="btn pri" id="rsave" type="button">Save reconciliation</button><button class="btn" id="rpdf" type="button">${ico('pdf')}Statement PDF</button><button class="btn" id="rexp" type="button">Export CSV</button></div>
       </div></div>
     <div class="tabs" style="margin:0;padding:0 12px">${[['open', 'To reconcile'], ['done', 'Reconciled'], ['all', 'All']].map(([k, l]) => `<a class="${f === k ? 'on' : ''}" data-bf="${k}">${l}</a>`).join('')}</div>
-    ${show.length ? `<div class="tw"><table class="t"><thead><tr><th style="width:40px">✓</th><th>Date</th><th>Reference</th><th>Description</th><th class="n">Money in</th><th class="n">Money out</th><th class="n">Book balance</th><th>Status</th></tr></thead><tbody>${show.map(t => { const rd = rec.recd[t.key]; return `<tr style="${t.d > sd && !rd ? 'opacity:.55' : ''}"><td><input type="checkbox" data-key="${esc(t.key)}" ${rd || rec.cleared[t.key] ? 'checked' : ''} ${rd ? 'disabled title="Locked by a saved reconciliation"' : ''}></td><td>${fdate(t.d)}</td><td>${esc(t.ref)}</td><td>${esc(t.memo || '')}</td><td class="n">${t.v > 0 ? fmt(t.v) : ''}</td><td class="n">${t.v < 0 ? fmt(-t.v) : ''}</td><td class="n">${fmt(t.run)}</td><td class="small">${rd ? `<span class="muted">✓ reconciled ${esc(brsName(rd))}</span>` : rec.cleared[t.key] ? '<span class="pill info">ticked</span>' : t.d > sd ? '<span class="muted">after statement date</span>' : '<span class="pill warn">outstanding</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : emptyState(f === 'open' ? 'Nothing left to reconcile' : 'No transactions', f === 'open' ? 'Every transaction is matched to a saved reconciliation.' : 'Receipts, payments, vouchers and transfers posted to this account appear here.')}</div>
+    ${show.length ? `<div class="tw"><table class="t"><thead><tr><th style="width:40px">✓</th><th>Date</th><th>Reference</th><th>Description</th><th class="n">Money in</th><th class="n">Money out</th><th class="n">Book balance</th><th>Status</th></tr></thead><tbody>${show.map(t => { const rd = rec.recd[t.key]; return `<tr style="${t.d > sd && !rd ? 'opacity:.55' : ''}"><td><input type="checkbox" data-key="${esc(t.key)}" ${rd || rec.cleared[t.key] ? 'checked' : ''} ${rd ? 'disabled title="Locked by a saved reconciliation"' : ''}></td><td>${fdate(t.d)}</td><td><a href="javascript:void 0" class="lnk" onclick="openSource('${t.src}','${esc(t.id)}')" title="Open the document">${esc(t.ref)}</a></td><td>${esc(t.memo || '')}</td><td class="n">${t.v > 0 ? fmt(t.v) : ''}</td><td class="n">${t.v < 0 ? fmt(-t.v) : ''}</td><td class="n">${fmt(t.run)}</td><td class="small">${rd ? `<span class="muted">✓ reconciled ${esc(brsName(rd))}</span>` : rec.cleared[t.key] ? '<span class="pill info">ticked</span>' : t.d > sd ? '<span class="muted">after statement date</span>' : '<span class="pill warn">outstanding</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : emptyState(f === 'open' ? 'Nothing left to reconcile' : 'No transactions', f === 'open' ? 'Every transaction is matched to a saved reconciliation.' : 'Receipts, payments, vouchers and transfers posted to this account appear here.')}</div>
     <div class="card" style="margin-top:14px"><div class="hd"><h3>Saved reconciliations</h3></div>${brs.length ? `<table class="t"><thead><tr><th>Statement date</th><th class="n">Bank balance</th><th class="n">Book balance</th><th class="n">Outstanding items</th><th class="n">Difference</th><th>Saved</th><th></th></tr></thead><tbody>${brs.map((x, i) => `<tr><td><b>${fdate(x.date)}</b></td><td class="n">${fmt(x.stmtBal)}</td><td class="n">${fmt(x.book)}</td><td class="n">${x.unIn.length + x.unOut.length}</td><td class="n" style="color:${Math.abs(x.diff) < .005 ? 'var(--good)' : 'var(--bad)'}">${Math.abs(x.diff) < .005 ? '0.00 ✓' : fmt(x.diff)}</td><td class="small muted">${new Date(x.savedAt).toLocaleString('en-GB')}${x.by ? ' · ' + esc(String(x.by).split('@')[0]) : ''}</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" data-bpdf="${x.id}">PDF</button>${i === 0 ? ` <button class="btn sm dng" data-bundo="${x.id}">Undo</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="bd muted small">When the difference is zero, click <b>Save reconciliation</b>. The matched items are locked and a bank reconciliation statement is kept here for audit.</div>'}</div>`;
   },
   mount(el) {
@@ -2192,7 +2208,7 @@ function accountForm(code) {
     title: code ? 'Edit account ' + code : 'New account', size: 'narrow', body: `<div class="fg" id="af" style="grid-template-columns:1fr 1fr">${fText('Code', 'code', a.code, { a: { disabled: !!code } })}${fText('Name', 'name', a.name)}
     ${fSel('Type', 'type', a.type, ['asset', 'liability', 'equity', 'income', 'expense'], { a: { disabled: !!a.sys || used } })}${fSel('Statement line', 'group', a.group, Object.entries(GROUPS), { a: { disabled: !!a.sys } })}
     ${fSel('Cash-flow class', 'cf', a.cf, [['', '— (P&L)'], ['cash', 'Cash & equivalents'], ['op', 'Operating (working capital)'], ['inv', 'Investing'], ['fin', 'Financing'], ['dep', 'Non-cash (acc. depreciation)']])}${fNum('CT non-deductible %', 'ct', a.ct || '')}${fChk('Bank account', 'bank', a.bank)}${fChk('Prepayment account – amortise automatically', 'prepay', a.prepay || (a.type === 'asset' && /prepa(id|y)/i.test(a.name || '')), { cls: 's2' })}${fChk('Inactive', 'inactive', a.inactive)}</div>`,
-    foot: `${code && !a.sys ? `<button class="btn dng" onclick="deleteAccount('${code}')">Delete</button>` : ''}<span class="grow"></span><button class="btn" onclick="Modal.close()">Cancel</button><button class="btn pri" id="as">Save</button>`,
+    foot: `${code && !a.sys ? `<button class="btn dng" onclick="deleteAccount('${code}')">Delete</button>` : ''}<span class="grow"></span>${code ? `<button class="btn" onclick="Modal.close();UI.rep=UI.rep||{from:fyRange(today()).from,to:today()};UI.rep.acc='${code}';location.hash='#reports-gl'">View ledger</button>` : ''}<button class="btn" onclick="Modal.close()">Cancel</button><button class="btn pri" id="as">Save</button>`,
     mount(m) {
       $('#as', m).onclick = async () => {
         const v = vals($('#af', m)); const L = clone(accounts());
@@ -2362,7 +2378,7 @@ VIEWS.reports = {
     <button class="btn" id="rcsv">Export CSV</button><button class="btn pri" id="rpdf">${ico('pdf')}PDF</button></div>
     ${R.warn ? `<div class="alert bad" style="margin-bottom:12px"><span class="ic">!</span><div>${R.warn}</div></div>` : ''}
     <div class="card"><div class="hd"><div><h3>${esc(R.title)}</h3><div class="muted small">${esc(R.sub)}</div></div></div><div class="tw"><table class="t"><thead><tr>${R.cols.map(c => `<th class="${c.a === 'r' ? 'n' : ''}">${esc(c.h)}</th>`).join('')}</tr></thead><tbody>
-    ${R.rows.map(r => { const o = Array.isArray(r) ? { c: r } : r; return `<tr class="${o.cls || (o.b ? 'sub' : '')}">${R.cols.map((c, i) => `<td class="${c.a === 'r' ? 'n' : ''} ${i === 0 && o.ind ? 'ind' : ''}">${esc(o.c[i] ?? '')}</td>`).join('')}</tr>`; }).join('') || `<tr><td colspan="${R.cols.length}" class="muted">No data for this period</td></tr>`}</tbody></table></div></div>
+    ${R.rows.map(r => { const o = Array.isArray(r) ? { c: r } : r; return `<tr class="${o.cls || (o.b ? 'sub' : '')}${o.open || o.acc ? ' click' : ''}"${o.open ? ` data-src="${o.open[0]}" data-sid="${esc(o.open[1])}" title="Open the document"` : ''}${o.acc ? ` data-acc="${o.acc}" title="Open the ledger for this account"` : ''}>${R.cols.map((c, i) => `<td class="${c.a === 'r' ? 'n' : ''} ${i === 0 && o.ind ? 'ind' : ''}">${esc(o.c[i] ?? '')}</td>`).join('')}</tr>`; }).join('') || `<tr><td colspan="${R.cols.length}" class="muted">No data for this period</td></tr>`}</tbody></table></div></div>
     ${R.note ? `<div class="muted small" style="margin-top:10px">${R.note}</div>` : ''}`;
   },
   mount(el, sub) {
@@ -2370,6 +2386,9 @@ VIEWS.reports = {
     if ($('#rf', el)) $('#rf', el).onchange = e => { F.from = e.target.value; render(); };
     $('#rt', el).onchange = e => { F.to = e.target.value; render(); };
     if ($('#racc', el)) $('#racc', el).onchange = e => { F.acc = e.target.value; render(); };
+    el.onclick = e => { if (!location.hash.startsWith('#reports')) return; const tr = e.target.closest('tr[data-src],tr[data-acc]'); if (!tr) return;
+      if (tr.dataset.src) return openSource(tr.dataset.src, tr.dataset.sid);
+      F.acc = tr.dataset.acc; if (!F.from || F.from > F.to) F.from = fyRange(F.to).from; location.hash = '#reports-gl'; };
     $$('[data-pr]', el).forEach(b => b.onclick = () => {
       const k = b.dataset.pr, T = today();
       if (k === 'fy') { F.from = fy.from; F.to = T; } if (k === 'lfy') { const l = fyRange(addDays(fy.from, -1)); F.from = l.from; F.to = l.to; }
@@ -2387,7 +2406,7 @@ function buildReport(rep, F) {
   const sumG = (b, g) => g[0] === '_' ? (b[g] || 0) : accs.filter(a => a.group === g).reduce((s, a) => s + (b[a.code] || 0), 0);
   const per = `${fdate(from)} – ${fdate(to)}`;
   if (rep === 'pl') {
-    const b = balances(from, to); const rows = []; const line = (g, sign, lbl) => { const L = accs.filter(a => a.group === g && Math.abs(b[a.code] || 0) > .004); rows.push({ c: [lbl], cls: 'hd2' }); L.forEach(a => rows.push({ c: [a.name, fmt(sign * b[a.code])], ind: 1 })); const t = sign * sumG(b, g); rows.push({ c: ['Total ' + lbl.toLowerCase(), fmt(t)], b: 1 }); return t; };
+    const b = balances(from, to); const rows = []; const line = (g, sign, lbl) => { const L = accs.filter(a => a.group === g && Math.abs(b[a.code] || 0) > .004); rows.push({ c: [lbl], cls: 'hd2' }); L.forEach(a => rows.push({ c: [a.name, fmt(sign * b[a.code])], ind: 1, acc: a.code })); const t = sign * sumG(b, g); rows.push({ c: ['Total ' + lbl.toLowerCase(), fmt(t)], b: 1 }); return t; };
     const rev = line('rev', -1, 'Revenue'); const cos = line('cos', 1, 'Cost of services');
     rows.push({ c: ['Gross profit', fmt(rev - cos)], cls: 'tot' });
     const oi = line('oinc', -1, 'Other income'); const ad = line('admin', 1, 'General & administrative expenses'); const fc = line('fin', 1, 'Finance costs');
@@ -2459,7 +2478,7 @@ function buildReport(rep, F) {
     return { title: 'Statement of changes in equity', sub: per + ' · AED', range: 1, cols, rows, file: 'Changes_in_equity_' + to };
   }
   if (rep === 'tb') {
-    const b = balances(null, to); let dr = 0, cr = 0; const rows = accs.filter(a => Math.abs(b[a.code] || 0) > .004).map(a => { const v = b[a.code]; if (v > 0) dr += v; else cr -= v; return [a.code, a.name, v > 0 ? fmt(v) : '', v < 0 ? fmt(-v) : '']; });
+    const b = balances(null, to); let dr = 0, cr = 0; const rows = accs.filter(a => Math.abs(b[a.code] || 0) > .004).map(a => { const v = b[a.code]; if (v > 0) dr += v; else cr -= v; return { c: [a.code, a.name, v > 0 ? fmt(v) : '', v < 0 ? fmt(-v) : ''], acc: a.code }; });
     rows.push({ c: ['', 'Total', fmt(dr), fmt(cr)], cls: 'tot' });
     return { title: 'Trial balance', sub: 'As at ' + fdate(to) + ' · AED', cols: [{ h: 'Code', w: 12 }, { h: 'Account', w: 52 }, { h: 'Debit', w: 18, a: 'r' }, { h: 'Credit', w: 18, a: 'r' }], rows, file: 'Trial_balance_' + to, warn: Math.abs(dr - cr) > .01 ? 'Trial balance is out by ' + fmt(dr - cr) : '' };
   }
@@ -2472,7 +2491,7 @@ function buildReport(rep, F) {
       return { ...p, d: hi, v: Math.sign(p.v) * r2(Math.abs(p.v) * (daysBetween(lo, hi) + 1) / (daysBetween(p.ps, p.d) + 1)), memo: (p.memo || '') + ` (${fdate(lo)}–${fdate(hi)}, by day)` };
     }).filter(Boolean).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
     const rows = [{ c: [fdate(from), '', 'Opening balance', '', '', fmt(open)], b: 1 }];
-    P.forEach(p => { run = r2(run + p.v); rows.push([fdate(p.d), p.ref, (p.memo || '') + (p.party ? ' — ' + (S.customers[p.party] || S.vendors[p.party] || {}).name : ''), p.v > 0 ? fmt(p.v) : '', p.v < 0 ? fmt(-p.v) : '', fmt(run)]); });
+    P.forEach(p => { run = r2(run + p.v); rows.push({ c: [fdate(p.d), p.ref, (p.memo || '') + (p.party ? ' — ' + (S.customers[p.party] || S.vendors[p.party] || {}).name : ''), p.v > 0 ? fmt(p.v) : '', p.v < 0 ? fmt(-p.v) : '', fmt(run)], open: [p.src, p.id] }); });
     rows.push({ c: [fdate(to), '', 'Closing balance', '', '', fmt(run)], cls: 'tot' });
     return { title: 'General ledger — ' + accName(F.acc), sub: per, range: 1, cols: [{ h: 'Date', w: 13 }, { h: 'Reference', w: 17 }, { h: 'Description', w: 34 }, { h: 'Debit', w: 12, a: 'r' }, { h: 'Credit', w: 12, a: 'r' }, { h: 'Balance', w: 12, a: 'r' }], rows, file: 'GL_' + F.acc + '_' + to };
   }
