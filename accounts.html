@@ -2900,8 +2900,8 @@ const WMS = {
       }
     }
     if (!L || Math.abs(L.reduce((s, l) => s + l.amt, 0) - taxable) > 0.011) { L = [{ k: 'storage', desc: `Storage charges – ${w.type || 'Invoice'}${w.from && w.to ? ' (' + fdate(w.from) + ' – ' + fdate(w.to) + ')' : ''}`, qty: 1, unit: 'lot', rate: taxable, amt: taxable }]; src = 'total'; }
-    const code = vat > 0 ? 'SR' : 'ZR';
-    const out = L.map(l => ({ svc: '', desc: l.desc, qty: l.qty || 1, unit: l.unit, rate: l.k === 'storage' && !l.rate ? l.amt / (l.qty || 1) : l.rate, disc: 0, net: l.amt, vat: code, vatAmt: code === 'SR' ? r2(l.amt * 0.05) : 0, acc: l.k === 'other' ? c.otherAcc : l.k === 'discount' ? c.discAcc : c.revAcc }));
+    const code = vat > 0 || L.some(l => l.k === 'advded' || l.k === 'advance') ? 'SR' : 'ZR'; // an invoice fully covered by an advance is still a standard-rated supply
+    const out = L.map(l => ({ svc: '', desc: l.desc, qty: l.qty || 1, unit: l.unit, rate: l.k === 'storage' && !l.rate ? l.amt / (l.qty || 1) : l.rate, disc: 0, net: l.amt, vat: code, vatAmt: code === 'SR' ? r2(l.amt * 0.05) : 0, acc: l.k === 'advance' || l.k === 'advded' ? (c.advAcc || '2030') : l.k === 'other' ? c.otherAcc : l.k === 'discount' ? c.discAcc : c.revAcc }));
     const dv = r2(vat - out.reduce((s, l) => s + l.vatAmt, 0)); if (dv && out.length) { const big = out.reduce((a, b) => Math.abs(b.net) > Math.abs(a.net) ? b : a); big.vatAmt = r2(big.vatAmt + dv); }
     return { lines: out, src };
   },
